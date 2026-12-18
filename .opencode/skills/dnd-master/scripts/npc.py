@@ -1,0 +1,974 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""npc.py — досье и состояние НПС для D&D-кампании. Только stdlib.
+
+  py -3 npc.py list
+  py -3 npc.py show saira
+  py -3 npc.py pack saira lissa --scene "таверна, ночь"
+  py -3 npc.py pack saira --gm                 # + тайны и горизонт знаний
+  py -3 npc.py log saira "Арен закрыл её от стрелы"
+  py -3 npc.py feel saira --pull +1 --trust +1
+  py -3 npc.py att saira --pc Арен --delta +1 --why "закрыл от стрелы"
+  py -3 npc.py promise saira "вернусь за тобой"
+  py -3 npc.py resolve saira 1 --broken
+  py -3 npc.py clock saira +1
+  py -3 npc.py lint
+  py -3 npc.py session
+  py -3 npc.py session end
+"""
+
+import argparse
+import json
+import os
+import shutil
+import sys
+from datetime import date
+from pathlib import Path
+
+for _s in (sys.stdout, sys.stderr):
+    try:
+        _s.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+
+STAGES = ["интерес", "симпатия", "уязвимость", "выбор", "союз"]
+STAGE_TRUST = {"интерес": 0, "симпатия": 2, "уязвимость": 4, "выбор": 6, "союз": 8}
+
+
+def die(msg):
+    print(f"ошибка: {msg}", file=sys.stderr)
+    raise SystemExit(2)
+
+
+def root():
+    env = os.environ.get("CAMPAIGN_DIR")
+    if env:
+        return Path(env).resolve()
+    here = Path.cwd().resolve()
+    for d in (here, *here.parents):
+        if (d / "campaign" / "campaign.json").exists():
+            return d / "campaign"
+    die("не нашёл campaign/campaign.json — запусти из workspace или задай CAMPAIGN_DIR")
+
+
+def campaign_path(r):
+    return r / "campaign.json"
+
+
+def load_campaign(r):
+    return json.loads(campaign_path(r).read_text(encoding="utf-8"))
+
+
+def save_campaign(r, data):
+    campaign_path(r).write_text(
+        json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+
+
+def npc_path(r, nid):
+    return r / "npcs" / f"{nid}.json"
+
+
+def load_npc(r, nid):
+    p = npc_path(r, nid)
+    if not p.exists():
+        die(f"нет НПС «{nid}» — ожидался {p}")
+    return json.loads(p.read_text(encoding="utf-8"))
+
+
+def save_npc(r, npc):
+    npc_path(r, npc["id"]).write_text(
+        json.dumps(npc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+
+
+def all_npcs(r):
+    return [json.loads(p.read_text(encoding="utf-8")) for p in sorted((r / "npcs").glob("*.json"))]
+
+
+def signed(n):
+    return f"+{n}" if n > 0 else str(n)
+
+
+def att_line(npc, party):
+    parts = []
+    for pc in party:
+        a = (npc.get("attitude") or {}).get(pc)
+        if not a:
+            continue
+        why = f" ({a['why']})" if a.get("why") else ""
+        parts.append(f"{pc} {signed(a.get('value', 0))}{why}")
+    return " · ".join(parts)
+
+
+# ---------- рендер ----------
+
+def render_pack(npc, party, gm=False):
+    out = []
+    head = f"{npc['name']} · {npc.get('kind', 'npc')} · {npc.get('tier', 'C')}"
+    if npc.get("role"):
+        head += f" · {npc['role']}"
+    out.append(head)
+
+    v = npc.get("voice") or {}
+    if v.get("register"):
+        out.append(f"Голос: {v['register']}")
+    if v.get("never"):
+        out.append("Никогда: " + "; ".join(v["never"]))
+    if v.get("tics"):
+        out.append("Тики: " + "; ".join(v["tics"]))
+    calls = v.get("calls") or {}
+    if calls:
+        out.append("Обращения: " + ", ".join(f"{k} — «{x}»" for k, x in calls.items()))
+    if npc.get("anchors"):
+        out.append("Якоря: " + " / ".join(f"«{a}»" for a in npc["anchors"][:3]))
+
+    a = att_line(npc, party)
+    if a:
+        out.append("К вам: " + a)
+
+    if npc.get("wants"):
+        out.append("Хочет: " + "; ".join(npc["wants"]))
+    if npc.get("worldview"):
+        out.append("Правила: " + "; ".join(npc["worldview"]))
+    for t in npc.get("triggers") or []:
+        out.append(f"Триггер: {t.get('when')} → {t.get('then')}")
+
+    c = npc.get("companion")
+    if c:
+        if c.get("now_wants"):
+            out.append(f"Сейчас хочет: {c['now_wants']}")
+        cl = c.get("clock")
+        if cl and cl.get("name"):
+            out.append(f"Часы «{cl['name']}»: {cl.get('value', 0)}/{cl.get('max', 6)}")
+        if c.get("unprompted"):
+            out.append("Без приказа: " + ", ".join(c["unprompted"]))
+        if c.get("idle"):
+            out.append("Скучает: " + ", ".join(c["idle"]))
+        if c.get("cant_stand"):
+            out.append("Не выносит: " + c["cant_stand"])
+        if c.get("order_conflict"):
+            out.append("Приказ против ценностей: " + c["order_conflict"])
+
+    ro = npc.get("romance")
+    if ro:
+        romantic = (
+            ro.get("stage", "интерес") != "интерес"
+            or ro.get("pull", 0)
+            or ro.get("trust", 0)
+        )
+        if romantic:
+            out.append(
+                f"Роман: {ro.get('stage', 'интерес')} · тяга {ro.get('pull', 0)} · доверие {ro.get('trust', 0)}"
+            )
+        if ro.get("attraction_profile"):
+            out.append("  тянет: " + "; ".join(ro["attraction_profile"]))
+        if ro.get("criteria"):
+            out.append("  критерии: " + "; ".join(ro["criteria"]))
+        if ro.get("will_not_forgive"):
+            out.append("  не простит: " + "; ".join(ro["will_not_forgive"]))
+        for p in ro.get("portrait") or []:
+            out.append(f"  портрет: «{p['claim']}» — {p['state']}")
+        for p in ro.get("promises") or []:
+            if p.get("status") != "выполнено":
+                out.append(f"  обещание: «{p['text']}» — {p['status']} (s{p.get('s', '?')})")
+        rv = ro.get("rival")
+        if rv:
+            out.append(f"  соперница: {rv.get('name') or rv.get('id')} — «{rv.get('opinion', '')}», связь {signed(rv.get('bond', 0))}")
+        if ro.get("cost"):
+            last = ro["cost"][-1]
+            out.append(f"  цена: {last['text']} (s{last.get('s', '?')})")
+
+    if npc.get("not_saying"):
+        out.append("Не говорит: " + "; ".join(npc["not_saying"]))
+
+    if gm:
+        if npc.get("fears"):
+            out.append("Боится: " + "; ".join(npc["fears"]))
+        if npc.get("secrets"):
+            out.append("ТАЙНЫ: " + "; ".join(npc["secrets"]))
+        if npc.get("knows"):
+            out.append("ЗНАЕТ: " + "; ".join(npc["knows"]))
+        if npc.get("not_knows"):
+            out.append("НЕ ЗНАЕТ: " + "; ".join(npc["not_knows"]))
+    return "\n".join(out)
+
+
+def render_show(npc):
+    out = [render_pack(npc, list((npc.get("attitude") or {}).keys()), gm=True)]
+    eps = npc.get("episodes") or []
+    if eps:
+        out.append("Эпизоды:")
+        for e in eps[-8:]:
+            out.append(f"  s{e.get('s', '?')}: {e['text']}")
+    return "\n".join(out)
+
+
+# ---------- команды ----------
+
+def cmd_list(args):
+    r = root()
+    camp = load_campaign(r)
+    party = camp.get("party", [])
+    rows = []
+    for n in all_npcs(r):
+        ro = n.get("romance") or {}
+        romantic = ro and (
+            ro.get("stage", "интерес") != "интерес" or ro.get("pull", 0) or ro.get("trust", 0)
+        )
+        cl = ((n.get("companion") or {}).get("clock")) or {}
+        rows.append(
+            [
+                n["id"],
+                n.get("name", ""),
+                n.get("tier", "C"),
+                n.get("kind", "npc"),
+                ro.get("stage", "—") if romantic else "—",
+                f"{ro.get('pull', '—')}/{ro.get('trust', '—')}" if romantic else "—",
+                f"{cl.get('value', 0)}/{cl.get('max', 6)}" if cl else "—",
+                att_line(n, party) or "—",
+            ]
+        )
+    head = ["id", "имя", "тир", "кто", "роман", "тяга/дов", "часы", "отношение"]
+    widths = [max(len(str(x)) for x in col) for col in zip(head, *rows)] if rows else [len(h) for h in head]
+    for line in [head, *rows]:
+        print("  ".join(str(c).ljust(w) for c, w in zip(line, widths)).rstrip())
+    print(f"\nсессия: {camp.get('session', 0)} · партия: {', '.join(party)}")
+
+
+def cmd_show(args):
+    print(render_show(load_npc(root(), args.id)))
+
+
+def cmd_pack(args):
+    r = root()
+    camp = load_campaign(r)
+    party = camp.get("party", [])
+    blocks = []
+    for nid in args.ids:
+        blocks.append(render_pack(load_npc(r, nid), party, gm=args.gm))
+    if args.scene:
+        print(f"СЦЕНА: {args.scene}")
+        print()
+    print("\n\n".join(blocks))
+
+
+def cmd_log(args):
+    r = root()
+    camp = load_campaign(r)
+    npc = load_npc(r, args.id)
+    npc.setdefault("episodes", []).append({"s": camp.get("session", 0), "text": args.text})
+    save_npc(r, npc)
+    print(f"записано в {npc['name']} (s{camp.get('session', 0)}): {args.text}")
+
+
+def cmd_feel(args):
+    r = root()
+    npc = load_npc(r, args.id)
+    ro = npc.setdefault("romance", {"stage": "интерес", "pull": 0, "trust": 0})
+    if args.pull:
+        ro["pull"] = max(0, min(10, ro.get("pull", 0) + args.pull))
+    if args.trust:
+        ro["trust"] = max(0, min(10, ro.get("trust", 0) + args.trust))
+    if args.stage:
+        if args.stage not in STAGES:
+            die(f"стадия должна быть одной из: {', '.join(STAGES)}")
+        ro["stage"] = args.stage
+    save_npc(r, npc)
+    print(f"{npc['name']}: {ro['stage']} · тяга {ro.get('pull', 0)} · доверие {ro.get('trust', 0)}")
+
+
+def cmd_att(args):
+    r = root()
+    npc = load_npc(r, args.id)
+    att = npc.setdefault("attitude", {})
+    cur = att.setdefault(args.pc, {"value": 0, "why": ""})
+    cur["value"] = max(-5, min(5, cur.get("value", 0) + args.delta))
+    if args.why:
+        cur["why"] = args.why
+    save_npc(r, npc)
+    print(f"{npc['name']} → {args.pc}: {signed(cur['value'])} ({cur.get('why', '')})")
+
+
+def cmd_promise(args):
+    r = root()
+    camp = load_campaign(r)
+    npc = load_npc(r, args.id)
+    ro = npc.setdefault("romance", {"stage": "интерес", "pull": 0, "trust": 0})
+    ro.setdefault("promises", []).append(
+        {"text": args.text, "s": camp.get("session", 0), "status": "не выполнено"}
+    )
+    save_npc(r, npc)
+    print(f"обещание записано ({npc['name']}, s{camp.get('session', 0)}): {args.text}")
+
+
+def cmd_resolve(args):
+    r = root()
+    npc = load_npc(r, args.id)
+    pr = ((npc.get("romance") or {}).get("promises")) or []
+    if not 1 <= args.n <= len(pr):
+        die(f"у {npc['name']} обещаний: {len(pr)}")
+    pr[args.n - 1]["status"] = "выполнено" if args.kept else "нарушено"
+    save_npc(r, npc)
+    print(f"{npc['name']}: «{pr[args.n - 1]['text']}» — {pr[args.n - 1]['status']}")
+
+
+def cmd_clock(args):
+    r = root()
+    npc = load_npc(r, args.id)
+    cl = ((npc.get("companion") or {}).get("clock")) or {}
+    if not cl:
+        die(f"у {npc['name']} нет часов")
+    cl["value"] = max(0, min(cl.get("max", 6), cl.get("value", 0) + args.delta))
+    save_npc(r, npc)
+    print(f"часы «{cl['name']}»: {cl['value']}/{cl.get('max', 6)}")
+    if cl["value"] >= cl.get("max", 6):
+        print("ЧАСЫ ПОЛНЫ: она больше не ждёт — идёт сама.")
+
+
+def cmd_session(args):
+    r = root()
+    camp = load_campaign(r)
+    if args.action != "end":
+        print(f"сессия {camp.get('session', 0)} · {camp.get('name', '')}")
+        return
+    camp["session"] = camp.get("session", 0) + 1
+    save_campaign(r, camp)
+    tl = r / "timeline.md"
+    stamp = date.today().isoformat()
+    with tl.open("a", encoding="utf-8") as f:
+        f.write(f"\n## Сессия {camp['session']} — {stamp}\n\n- \n")
+    print(f"сессия {camp['session']} открыта. Журнал: {tl}")
+    fl = load_fronts(r).get("fronts", [])
+    if fl:
+        print("\nФронты к новой сессии:")
+        for fr in fl:
+            mark = "  ⚠ ПОЛОН — разыграй" if fr["value"] >= fr["max"] else ""
+            print(f"  {fr['id']}: {fr['name']} — {fr['value']}/{fr['max']}{mark}")
+        print("  (двинь фронты, которые продвинулись без игрока)")
+
+
+def cmd_portrait(args):
+    r = root()
+    camp = load_campaign(r)
+    npc = load_npc(r, args.id)
+    ro = npc.setdefault("romance", {"stage": "интерес", "pull": 0, "trust": 0})
+    claims = ro.setdefault("portrait", [])
+    for p in claims:
+        if p.get("claim", "").lower() == args.claim.lower():
+            p["state"] = args.state
+            if args.state == "доказано":
+                p["s"] = camp.get("session", 0)
+            break
+    else:
+        claims.append({"claim": args.claim, "state": args.state})
+        if args.state == "доказано":
+            claims[-1]["s"] = camp.get("session", 0)
+    save_npc(r, npc)
+    print(f"портрет {npc['name']}: «{args.claim}» — {args.state}")
+
+
+def cmd_criterion(args):
+    r = root()
+    npc = load_npc(r, args.id)
+    ro = npc.setdefault("romance", {"stage": "интерес", "pull": 0, "trust": 0})
+    field = "will_not_forgive" if args.negative else "criteria"
+    items = ro.setdefault(field, [])
+    if args.text not in items:
+        items.append(args.text)
+    save_npc(r, npc)
+    print(f"{npc['name']} · {field}: {args.text}")
+
+
+def snaps_dir(r):
+    return r / ".snapshots"
+
+
+def cmd_snapshot(args):
+    r = root()
+    name = args.name or f"s{load_campaign(r).get('session', 0)}"
+    d = snaps_dir(r) / name
+    if d.exists():
+        die(f"снапшот «{name}» уже есть")
+    (d / "npcs").mkdir(parents=True)
+    shutil.copy2(campaign_path(r), d / "campaign.json")
+    if fronts_path(r).exists():
+        shutil.copy2(fronts_path(r), d / "fronts.json")
+    files = list((r / "npcs").glob("*.json"))
+    for p in files:
+        shutil.copy2(p, d / "npcs" / p.name)
+    print(f"снапшот «{name}»: {len(files)} НПС")
+
+
+def cmd_restore(args):
+    r = root()
+    d = snaps_dir(r) / args.name
+    if not d.exists():
+        die(f"нет снапшота «{args.name}»")
+    shutil.copy2(d / "campaign.json", campaign_path(r))
+    snap_fronts = d / "fronts.json"
+    if snap_fronts.exists():
+        shutil.copy2(snap_fronts, fronts_path(r))
+    elif fronts_path(r).exists():
+        fronts_path(r).unlink()
+    for p in (d / "npcs").glob("*.json"):
+        shutil.copy2(p, r / "npcs" / p.name)
+    print(f"восстановлен «{args.name}»")
+
+
+def cmd_snapshots(args):
+    r = root()
+    d = snaps_dir(r)
+    names = sorted(p.name for p in d.iterdir() if p.is_dir()) if d.exists() else []
+    print("\n".join(names) if names else "снапшотов нет")
+
+
+def blank_npc(nid, name, tier="C", kind="npc"):
+    npc = {
+        "id": nid,
+        "name": name,
+        "tier": tier,
+        "kind": kind,
+        "role": "",
+        "voice": {"register": "", "tics": [], "never": [], "calls": {}},
+        "anchors": [],
+        "worldview": [],
+        "wants": [],
+        "fears": [],
+        "triggers": [],
+        "not_saying": [],
+        "secrets": [],
+        "knows": [],
+        "not_knows": [],
+        "attitude": {},
+        "episodes": [],
+    }
+    if kind == "companion":
+        npc["companion"] = {
+            "now_wants": "",
+            "clock": {"name": "", "value": 0, "max": 6},
+            "unprompted": [],
+            "idle": [],
+            "cant_stand": "",
+            "order_conflict": "",
+        }
+    return npc
+
+
+def find_cli():
+    env = os.environ.get("OPENCODE_CLI")
+    if env and Path(env).exists():
+        return env
+    base = Path(os.environ.get("APPDATA", "")) / "ai.opencode.desktop" / "cli"
+    if base.exists():
+        for p in sorted(base.glob("*/opencode-cli.exe"), reverse=True):
+            return str(p)
+    return None
+
+
+def api_get(path):
+    cli = find_cli()
+    if not cli:
+        die("не нашёл opencode-cli.exe — задай OPENCODE_CLI")
+    import subprocess
+
+    try:
+        p = subprocess.run([cli, "api", "get", path], capture_output=True, timeout=120)
+    except Exception as e:
+        die(f"вызов API не удался: {e}")
+    if p.returncode != 0:
+        die("API вернул ошибку: " + p.stderr.decode("utf-8", "replace")[:300])
+    try:
+        return json.loads(p.stdout.decode("utf-8", "replace"))
+    except Exception as e:
+        die(f"не разобрал ответ API: {e}")
+
+
+def cmd_sessions(args):
+    data = api_get("/api/session").get("data", [])
+    rows = []
+    for s in data:
+        t = s.get("time", {}).get("created", 0) / 1000
+        stamp = date.fromtimestamp(t).isoformat() if t else "?"
+        rows.append([s.get("id", ""), stamp, (s.get("title") or "")[:48]])
+    for r_ in rows[: args.limit]:
+        print(f"{r_[0]}  {r_[1]}  {r_[2]}")
+    print(f"\nвсего: {len(rows)}")
+
+
+def cmd_transcript(args):
+    r = root()
+    sid = args.session or os.environ.get("OPENCODE_SESSION_ID")
+    if not sid:
+        die("нет OPENCODE_SESSION_ID — укажи --session ses_…")
+    data = api_get(f"/api/session/{sid}/message").get("data", [])
+    blocks, users, answers = [], 0, 0
+    for m in data:
+        kind = m.get("type")
+        if kind == "user":
+            text = (m.get("text") or "").strip()
+            if text:
+                users += 1
+                blocks.append(f"## Игрок\n\n{text}")
+        elif kind == "assistant":
+            parts = [c.get("text", "").strip() for c in (m.get("content") or []) if c.get("type") == "text"]
+            text = "\n\n".join(x for x in parts if x)
+            if text:
+                answers += 1
+                blocks.append(f"## ГМ\n\n{text}")
+    out = Path(args.out) if args.out else r / "import" / f"{sid}.md"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(
+        f"# Стенограмма {sid}\n\nсообщений игрока: {users} · ответов ГМа: {answers}\n\n" + "\n\n".join(blocks) + "\n",
+        encoding="utf-8",
+    )
+    size = out.stat().st_size
+    print(f"{out}\nблоков: {len(blocks)} · {size} байт")
+    if size > 120_000:
+        print("файл большой: читай частями через read с offset/limit")
+
+
+LIST_KEYS = {
+    "tics": ("voice", "tics"),
+    "never": ("voice", "never"),
+    "wants": ("wants",),
+    "fears": ("fears",),
+    "worldview": ("worldview",),
+    "secrets": ("secrets",),
+    "knows": ("knows",),
+    "not_knows": ("not_knows",),
+    "not_saying": ("not_saying",),
+    "anchors": ("anchors",),
+    "criteria": ("romance", "criteria"),
+    "will_not_forgive": ("romance", "will_not_forgive"),
+    "unprompted": ("companion", "unprompted"),
+    "idle": ("companion", "idle"),
+}
+
+
+def split_list(value):
+    raw = value.replace(" | ", ";").split(";")
+    return [x.strip() for x in raw if x.strip()]
+
+
+def ensure_path(obj, path):
+    for key in path:
+        obj = obj.setdefault(key, {})
+    return obj
+
+
+def parse_draft(text, session):
+    blocks, cur = [], None
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        if line.startswith("###"):
+            parts = [p.strip() for p in line[3:].split("|")]
+            nid = parts[0]
+            name = parts[1] if len(parts) > 1 and parts[1] else nid
+            tier = parts[2] if len(parts) > 2 and parts[2] in ("A", "B", "C") else "B"
+            kind = parts[3] if len(parts) > 3 and parts[3] in ("npc", "companion") else "npc"
+            cur = {"id": nid, "name": name, "tier": tier, "kind": kind, "lines": []}
+            blocks.append(cur)
+            continue
+        if cur is not None:
+            cur["lines"].append(line)
+    return blocks
+
+
+def apply_block(r, camp, block):
+    path = npc_path(r, block["id"])
+    npc = json.loads(path.read_text(encoding="utf-8")) if path.exists() else blank_npc(
+        block["id"], block["name"], block["tier"], block["kind"]
+    )
+    npc["name"] = block["name"] or npc.get("name")
+    npc["tier"] = block["tier"]
+    npc["kind"] = block["kind"]
+    session = camp.get("session", 0)
+
+    if block["kind"] == "companion" and "companion" not in npc:
+        npc.update(blank_npc(block["id"], block["name"], block["tier"], "companion"))
+
+    for line in block["lines"]:
+        if ":" not in line:
+            continue
+        key, val = line.split(":", 1)
+        key, val = key.strip().lower(), val.strip()
+
+        if key == "role":
+            npc["role"] = val
+        elif key == "voice":
+            npc.setdefault("voice", {})["register"] = val
+        elif key == "calls":
+            calls = {}
+            for pair in split_list(val):
+                if "=" in pair:
+                    k, v = pair.split("=", 1)
+                    calls[k.strip()] = v.strip()
+            npc.setdefault("voice", {})["calls"] = calls
+        elif key == "now_wants":
+            npc.setdefault("companion", {})["now_wants"] = val
+        elif key == "cant_stand":
+            npc.setdefault("companion", {})["cant_stand"] = val
+        elif key == "order_conflict":
+            npc.setdefault("companion", {})["order_conflict"] = val
+        elif key == "clock":
+            parts = [p.strip() for p in val.split("|")]
+            cl = {"name": parts[0], "value": 0, "max": 6}
+            if len(parts) > 1 and parts[1].isdigit():
+                cl["value"] = int(parts[1])
+            if len(parts) > 2 and parts[2].isdigit():
+                cl["max"] = int(parts[2])
+            npc.setdefault("companion", {})["clock"] = cl
+        elif key == "trigger":
+            if "=>" in val:
+                when, then = val.split("=>", 1)
+                npc.setdefault("triggers", []).append({"when": when.strip(), "then": then.strip()})
+        elif key == "episode":
+            s = session
+            body = val
+            if val.startswith("s") and ":" in val:
+                head, rest = val.split(":", 1)
+                if head[1:].strip().isdigit():
+                    s, body = int(head[1:].strip()), rest.strip()
+            npc.setdefault("episodes", []).append({"s": s, "text": body})
+        elif key == "attitude":
+            for pair in split_list(val):
+                if "=" not in pair:
+                    continue
+                who, rest = pair.split("=", 1)
+                why = ""
+                if ":" in rest:
+                    rest, why = rest.split(":", 1)
+                try:
+                    num = int(rest.strip())
+                except ValueError:
+                    continue
+                npc.setdefault("attitude", {})[who.strip()] = {"value": num, "why": why.strip()}
+        elif key == "romance":
+            parts = [p.strip() for p in val.split("|")]
+            ro = npc.setdefault("romance", {"stage": "интерес", "pull": 0, "trust": 0})
+            if parts and parts[0] in STAGES:
+                ro["stage"] = parts[0]
+            if len(parts) > 1 and parts[1].isdigit():
+                ro["pull"] = int(parts[1])
+            if len(parts) > 2 and parts[2].isdigit():
+                ro["trust"] = int(parts[2])
+        elif key == "attraction_profile":
+            npc.setdefault("romance", {})["attraction_profile"] = split_list(val)
+        elif key == "portrait":
+            if "=" in val:
+                claim, state = val.split("=", 1)
+                ro = npc.setdefault("romance", {"stage": "интерес", "pull": 0, "trust": 0})
+                claim, state = claim.strip(), state.strip()
+                claims = ro.setdefault("portrait", [])
+                entry = {"claim": claim, "state": state}
+                if state == "доказано":
+                    entry["s"] = session
+                claims[:] = [c for c in claims if c.get("claim") != claim] + [entry]
+        elif key == "promise":
+            text, status = val, "не выполнено"
+            if "=" in val:
+                text, status = [x.strip() for x in val.split("=", 1)]
+            ro = npc.setdefault("romance", {"stage": "интерес", "pull": 0, "trust": 0})
+            ro.setdefault("promises", []).append({"text": text, "s": session, "status": status})
+        elif key in LIST_KEYS:
+            target = ensure_path(npc, LIST_KEYS[key][:-1])
+            target[LIST_KEYS[key][-1]] = split_list(val)
+
+    save_npc(r, npc)
+    return npc
+
+
+def cmd_import(args):
+    r = root()
+    camp = load_campaign(r)
+    path = Path(args.file)
+    if not path.exists():
+        die(f"нет файла {path}")
+    blocks = parse_draft(path.read_text(encoding="utf-8"), camp.get("session", 0))
+    if not blocks:
+        die("в файле нет блоков «### id | Имя | тир | кто»")
+    names = []
+    for b in blocks:
+        npc = apply_block(r, camp, b)
+        names.append(f"{npc['id']} ({npc['name']}, {npc['tier']})")
+    print(f"импортировано: {len(names)}")
+    print("\n".join("  " + n for n in names))
+    print("\nпроверь: npc.py lint")
+
+
+def fronts_path(r):
+    return r / "fronts.json"
+
+
+def load_fronts(r):
+    p = fronts_path(r)
+    if not p.exists():
+        return {"fronts": []}
+    return json.loads(p.read_text(encoding="utf-8"))
+
+
+def save_fronts(r, data):
+    fronts_path(r).write_text(
+        json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+
+
+def cmd_front(args):
+    r = root()
+    data = load_fronts(r)
+    fl = data.setdefault("fronts", [])
+    action = args.action or "list"
+
+    def find(fid):
+        for f in fl:
+            if f["id"] == fid:
+                return f
+        die(f"нет фронта «{fid}»")
+
+    if action == "list":
+        if not fl:
+            print("фронтов нет — добавь: front add <id> --name … --max 5")
+            return
+        for f in fl:
+            mark = "  ⚠ ПОЛОН" if f["value"] >= f["max"] else ""
+            line = f"{f['id']}: {f['name']} — {f['value']}/{f['max']}{mark}"
+            if f.get("tick"):
+                line += f" · {f['tick']}"
+            print(line)
+        return
+
+    if action == "add":
+        if not args.id:
+            die("нужен id фронта")
+        if any(f["id"] == args.id for f in fl):
+            die(f"фронт «{args.id}» уже есть")
+        fl.append({
+            "id": args.id,
+            "name": args.name or args.id,
+            "value": 0,
+            "max": args.max or 4,
+            "tick": args.tick or "",
+            "when_full": args.when_full or "",
+        })
+        save_fronts(r, data)
+        print(f"фронт «{args.id}» добавлен: 0/{args.max or 4}")
+        return
+
+    f = find(args.id)
+    if action == "tick":
+        f["value"] = min(f["max"], f["value"] + max(1, args.n))
+    elif action == "set":
+        f["value"] = max(0, min(f["max"], args.n))
+    save_fronts(r, data)
+    print(f"фронт «{f['name']}»: {f['value']}/{f['max']}")
+    if f["value"] >= f["max"]:
+        print("⚠ ФРОНТ ПОЛОН: " + (f.get("when_full") or "угроза срабатывает"))
+
+
+def cmd_lint(args):
+    r = root()
+    camp = load_campaign(r)
+    sess = camp.get("session", 0)
+    problems = []
+    for n in all_npcs(r):
+        nid, name = n["id"], n.get("name", n["id"])
+
+        def bad(msg):
+            problems.append(f"{nid}: {msg}")
+
+        if n.get("tier") == "A" and not n.get("anchors"):
+            bad("тир A без якорных реплик — голос не удержится")
+        if not ((n.get("voice") or {}).get("never")):
+            bad("нет списка «никогда» — НПС сползёт в услужливость")
+
+        for pc, a in (n.get("attitude") or {}).items():
+            if not -5 <= a.get("value", 0) <= 5:
+                bad(f"отношение к {pc} вне диапазона −5..+5")
+
+        for e in n.get("episodes") or []:
+            if e.get("s", 0) > sess:
+                bad(f"эпизод из будущего: s{e.get('s')} > s{sess}")
+
+        ro = n.get("romance")
+        if ro:
+            stage = ro.get("stage", "интерес")
+            need = STAGE_TRUST.get(stage, 0)
+            if ro.get("trust", 0) < need:
+                bad(f"стадия «{stage}» при доверии {ro.get('trust', 0)} — нужно ≥ {need}")
+            for p in ro.get("portrait") or []:
+                if p.get("state") == "доказано" and not p.get("s"):
+                    bad(f"портрет «{p['claim']}» доказан без события")
+            for p in ro.get("promises") or []:
+                if p.get("status") == "не выполнено" and sess - p.get("s", sess) >= 2:
+                    bad(f"висящее обещание с s{p.get('s')}: «{p['text']}»")
+            rv = ro.get("rival")
+            if rv and not npc_path(r, rv.get("id", "")).exists():
+                bad(f"соперница «{rv.get('id')}» не существует")
+
+        if n.get("kind") == "companion":
+            c = n.get("companion") or {}
+            if not c.get("now_wants"):
+                bad("спутник без «сейчас хочет» — будет ждать команды")
+            if not c.get("clock"):
+                bad("спутник без часов — некуда спешить")
+            if not c.get("order_conflict"):
+                bad("не задан порог подчинения (приказ = просьба)")
+            if not c.get("unprompted"):
+                bad("нет поступков без приказа — останется мебелью")
+
+    seen_fronts = set()
+    for fr in load_fronts(r).get("fronts", []):
+        fid = fr.get("id", "?")
+        if fid in seen_fronts:
+            problems.append(f"фронт {fid}: повторяется")
+        seen_fronts.add(fid)
+        mx = fr.get("max", 0)
+        val = fr.get("value", 0)
+        if mx < 2:
+            problems.append(f"фронт {fid}: max {mx} — слишком короткий, нужно ≥ 2")
+        if not 0 <= val <= mx:
+            problems.append(f"фронт {fid}: значение {val} вне 0..{mx}")
+        if not fr.get("tick"):
+            problems.append(f"фронт {fid}: не задано, что его двигает (tick)")
+        if not fr.get("when_full"):
+            problems.append(f"фронт {fid}: не задано, что случится на максимуме (when_full)")
+        if mx and val >= mx:
+            problems.append(f"фронт {fid}: полон — разыграй «{fr.get('when_full') or 'угрозу'}»")
+
+    if problems:
+        print(f"проблем: {len(problems)}")
+        for p in problems:
+            print(f"  - {p}")
+        raise SystemExit(1)
+    print(f"чисто · НПС: {len(all_npcs(r))} · сессия {sess}")
+
+
+def cmd_new(args):
+    r = root()
+    p = npc_path(r, args.id)
+    if p.exists():
+        die(f"{p} уже существует")
+    save_npc(r, blank_npc(args.id, args.name, args.tier, args.kind))
+    print(f"создан {p}")
+
+
+def main():
+    ap = argparse.ArgumentParser(description="НПС кампании: досье, события, проверки")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    sub.add_parser("list").set_defaults(func=cmd_list)
+
+    p = sub.add_parser("show")
+    p.add_argument("id")
+    p.set_defaults(func=cmd_show)
+
+    p = sub.add_parser("pack")
+    p.add_argument("ids", nargs="+")
+    p.add_argument("--scene", default="")
+    p.add_argument("--gm", action="store_true", help="добавить тайны и горизонт знаний")
+    p.set_defaults(func=cmd_pack)
+
+    p = sub.add_parser("log")
+    p.add_argument("id")
+    p.add_argument("text")
+    p.set_defaults(func=cmd_log)
+
+    p = sub.add_parser("feel")
+    p.add_argument("id")
+    p.add_argument("--pull", type=int, default=0)
+    p.add_argument("--trust", type=int, default=0)
+    p.add_argument("--stage", default=None)
+    p.set_defaults(func=cmd_feel)
+
+    p = sub.add_parser("att")
+    p.add_argument("id")
+    p.add_argument("--pc", required=True)
+    p.add_argument("--delta", type=int, required=True)
+    p.add_argument("--why", default="")
+    p.set_defaults(func=cmd_att)
+
+    p = sub.add_parser("promise")
+    p.add_argument("id")
+    p.add_argument("text")
+    p.set_defaults(func=cmd_promise)
+
+    p = sub.add_parser("resolve")
+    p.add_argument("id")
+    p.add_argument("n", type=int)
+    p.add_argument("--kept", action="store_true")
+    p.add_argument("--broken", action="store_true")
+    p.set_defaults(func=cmd_resolve)
+
+    p = sub.add_parser("portrait")
+    p.add_argument("id")
+    p.add_argument("claim")
+    p.add_argument("--state", default="доказано",
+                   choices=["доказано", "опровергнуто", "не проверено"])
+    p.set_defaults(func=cmd_portrait)
+
+    p = sub.add_parser("criterion")
+    p.add_argument("id")
+    p.add_argument("text")
+    p.add_argument("--negative", action="store_true", help="в «не простит», а не в «критерии»")
+    p.set_defaults(func=cmd_criterion)
+
+    p = sub.add_parser("clock")
+    p.add_argument("id")
+    p.add_argument("delta", type=int)
+    p.set_defaults(func=cmd_clock)
+
+    p = sub.add_parser("session")
+    p.add_argument("action", nargs="?", default="show", choices=["show", "end"])
+    p.set_defaults(func=cmd_session)
+
+    p = sub.add_parser("front")
+    p.add_argument("action", nargs="?", default="list", choices=["list", "add", "tick", "set"])
+    p.add_argument("id", nargs="?", default="")
+    p.add_argument("--name", default="")
+    p.add_argument("--max", type=int, default=0)
+    p.add_argument("--n", type=int, default=1)
+    p.add_argument("--tick", default="")
+    p.add_argument("--when-full", dest="when_full", default="")
+    p.set_defaults(func=cmd_front)
+
+    sub.add_parser("lint").set_defaults(func=cmd_lint)
+
+    p = sub.add_parser("snapshot")
+    p.add_argument("name", nargs="?", default="")
+    p.set_defaults(func=cmd_snapshot)
+
+    p = sub.add_parser("restore")
+    p.add_argument("name")
+    p.set_defaults(func=cmd_restore)
+
+    sub.add_parser("snapshots").set_defaults(func=cmd_snapshots)
+
+    p = sub.add_parser("sessions")
+    p.add_argument("--limit", type=int, default=20)
+    p.set_defaults(func=cmd_sessions)
+
+    p = sub.add_parser("transcript")
+    p.add_argument("--session", default="")
+    p.add_argument("--out", default="")
+    p.set_defaults(func=cmd_transcript)
+
+    p = sub.add_parser("import")
+    p.add_argument("file")
+    p.set_defaults(func=cmd_import)
+
+    p = sub.add_parser("new")
+    p.add_argument("id")
+    p.add_argument("--name", required=True)
+    p.add_argument("--tier", default="C", choices=["A", "B", "C"])
+    p.add_argument("--kind", default="npc", choices=["npc", "companion"])
+    p.set_defaults(func=cmd_new)
+
+    args = ap.parse_args()
+    args.func(args)
+
+
+if __name__ == "__main__":
+    main()

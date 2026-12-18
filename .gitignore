@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+state/campaign.json
+state/DASHBOARD.md
+state/NPCS.md

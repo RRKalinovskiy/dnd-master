@@ -1,0 +1,12 @@
+# AGENTS.md — пример подключения навыка dnd-master
+
+- Рабочий язык — русский.
+- Перед каждым ходом и перед сценой загружай навык `dnd-master` (`.opencode/skills/dnd-master/SKILL.md`).
+- Состояние кампании: `state/campaign.json` (`DND_STATE`), досье НПС: `campaign/` (`CAMPAIGN_DIR`).
+- Перед сценой: `py -3 state/campaign.py show`; при необходимости `py -3 .opencode/skills/dnd-master/scripts/npc.py pack <id...> --scene "..."`.
+- После сцены: 1–3 короткие записи в досье/главу; числа — только через `campaign.py` (день, деньги, опыт, отношения, репутация, события).
+- Ключевая сцена: заполнить `state/drafts/scene_card.md`, сохранить текст в `state/drafts/scene.md`, прогнать `py -3 state/scene_check.py --file state/drafts/scene.md --mode dialogue`.
+- Проверка состояния: `py -3 .opencode/skills/dnd-master/scripts/npc.py lint` и `py -3 state/campaign.py validate`.
+- Решения — за игроком: 2–4 варианта с ценой и «свой вариант»; футер — `Сроки` и `Деньги`.
+- Мастер не раскрывает игроку тайны из мастерских файлов; броски открытые, без подкруток.
+- После финала главы — пауза и предупреждение; следующую главу запускать по слову игрока.
