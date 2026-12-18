@@ -43,6 +43,9 @@ cd dnd-master
 py -3 state/campaign.py init
 py -3 state/campaign.py show
 
+# в игре обычный ход: краткий дашборд без перезаписи DASHBOARD.md
+py -3 state/campaign.py show --brief
+
 # проверить досье НПС (читает campaign/campaign.json)
 py -3 .opencode/skills/dnd-master/scripts/npc.py list
 ```
@@ -57,6 +60,7 @@ py -3 .opencode/skills/dnd-master/scripts/npc.py list
 
 - **Навык** лежит в `.opencode/skills/dnd-master/`; OpenCode подхватывает его по `SKILL.md`.
 - **Состояние кампании** — `state/campaign.json` (или файл из переменной `DND_STATE`). Скрипт `campaign.py` пишет `DASHBOARD.md` и `NPCS.md` рядом с ним.
+- **Скорость хода.** Для обычного хода — `py -3 state/campaign.py show --brief` (кратко: день, события, деньги, партия, отношения, фронты, глава, 2 последних бита — примерно втрое меньше контекста, чем полный `show`, и без перезаписи `DASHBOARD.md`). Полный `show` — на границе главы, сохранении и разборе итогов. `npc.py pack` запрашивайте только на участников сцены, а дашборд и досье — одним вызовом оболочки через `;`.
 - **Досье НПС** — в `campaign/` (или папке из `CAMPAIGN_DIR`): `campaign/campaign.json` + `npcs/<id>.json`. `npc.py` сам находит папку `campaign/` от текущего каталога вверх.
 - **Проверка сцен** — для ключевых сцен:
 

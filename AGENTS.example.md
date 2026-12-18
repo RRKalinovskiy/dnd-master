@@ -3,7 +3,7 @@
 - Рабочий язык — русский.
 - Перед каждым ходом и перед сценой загружай навык `dnd-master` (`.opencode/skills/dnd-master/SKILL.md`).
 - Состояние кампании: `state/campaign.json` (`DND_STATE`), досье НПС: `campaign/` (`CAMPAIGN_DIR`).
-- Перед сценой: `py -3 state/campaign.py show`; при необходимости `py -3 .opencode/skills/dnd-master/scripts/npc.py pack <id...> --scene "..."`.
+- Перед сценой: `py -3 state/campaign.py show --brief` (полный `show` — на границе главы/сохранении); при необходимости `py -3 .opencode/skills/dnd-master/scripts/npc.py pack <id...> --scene "..."` — лучше одним вызовом оболочки через `;`.
 - После сцены: 1–3 короткие записи в досье/главу; числа — только через `campaign.py` (день, деньги, опыт, отношения, репутация, события).
 - Если в сцене были соперник/сватовство, маска чувств, живой слой или новая среда — обновить `npc.py tempt/mask/growth/life`.
 - Перед актом/сезоном: библия сюжета по `templates/plot-bible.md`; проверка — `py -3 .opencode/skills/dnd-master/scripts/plot_check.py`.

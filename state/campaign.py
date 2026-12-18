@@ -415,8 +415,167 @@ def cmd_init(args: argparse.Namespace) -> None:
     print("Заполни мир, партию и первую главу; затем запусти: py -3 state/campaign.py show")
 
 
+def _brief(text: object, limit: int = 480) -> str:
+    value = " ".join(str(text).split())
+    if len(value) <= limit:
+        return value
+    cut = value[: limit - 1]
+    best = max(cut.rfind(". "), cut.rfind("! "), cut.rfind("? "))
+    if best >= limit // 2:
+        return cut[: best + 1].rstrip() + " …"
+    space = cut.rfind(" ")
+    return (cut[:space] if space > 0 else cut).rstrip() + "…"
+
+
+def _load_brief_fronts() -> list[dict]:
+    candidates = []
+    campaign_dir = os.environ.get("CAMPAIGN_DIR")
+    if campaign_dir:
+        candidates.append(Path(campaign_dir) / "fronts.json")
+    candidates.append(DATA.parent.parent / "campaign" / "fronts.json")
+    candidates.append(Path.cwd() / "campaign" / "fronts.json")
+    for path in candidates:
+        if not path.exists():
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        fronts = data.get("fronts") or []
+        if fronts:
+            return fronts
+    return []
+
+
+def render_brief(data: dict) -> str:
+    cal = data.get("calendar", {})
+    eco = data.get("economy", {})
+    story = data.get("story", {})
+    chapter = story.get("chapter", {}) or {}
+    day = int(cal.get("day", 0))
+    lines = [f"# Краткий дашборд · День {day} · {cal.get('season', '—')}"]
+    if data.get("meta", {}).get("updated"):
+        lines[0] += f" · обновлено {data['meta']['updated']}"
+
+    events = [
+        event for event in cal.get("events", [])
+        if event.get("status") in ("planned", "due")
+    ]
+    events.sort(key=lambda item: (int(item.get("day", 0)), item.get("id", "")))
+    if events:
+        bits = []
+        for event in events[:3]:
+            eday = int(event.get("day", 0))
+            bits.append(
+                f"день {event.get('day', '—')} ({event_when(eday, day)}): "
+                f"{event.get('title', '—')} [{EVENT_LABELS.get(event.get('status', ''), event.get('status', ''))}]"
+            )
+        lines.append("**События:** " + "; ".join(bits))
+
+    eco_line = f"**Деньги:** {money(eco.get('gold', 0))} зм"
+    if eco.get("bank"):
+        eco_line += f" · счёт {money(eco.get('bank', 0))} зм"
+    debts = eco.get("debts", [])
+    eco_line += " · долги: " + (", ".join(str(item) for item in debts) if debts else "нет")
+    lines.append(eco_line)
+    for obligation in eco.get("obligations", []):
+        lines.append(
+            f"Обязательство: {obligation.get('name', '—')} — {money(obligation.get('amount', 0))} зм "
+            f"({obligation.get('terms', '')})"
+        )
+
+    party = data.get("party", [])
+    if party:
+        pcs = []
+        for member in party:
+            xp = "—" if member.get("xp") is None else money(member.get("xp", 0))
+            nxt = "—" if member.get("next") is None else money(member.get("next", 0))
+            pcs.append(
+                f"{member.get('name', '—')} ({member.get('class', '—')}, "
+                f"{member.get('level', '—')} ур., {xp}/{nxt})"
+            )
+        lines.append("**Партия:** " + "; ".join(pcs))
+
+    active_business = [b for b in data.get("businesses", []) if b.get("active", True)]
+    if active_business:
+        bits = []
+        for business in active_business:
+            income = float(business.get("profit", 0)) * float(business.get("share", 0))
+            bits.append(
+                f"{business.get('name', '—')} ({business.get('level', '—')} ур., "
+                f"{business.get('rep', '—')} реп., {money(round(income, 2))} зм/мес, "
+                f"тик день {business.get('next_tick', '—')})"
+            )
+        lines.append("**Дела:** " + "; ".join(bits))
+
+    npcs = sorted(data.get("npcs", []), key=lambda item: (-int(item.get("attitude", 0)), item.get("name", "")))
+    if npcs:
+        bits = []
+        for npc in npcs[:10]:
+            stage = npc.get("stage", "")
+            bits.append(
+                f"{npc.get('name', '—')} {int(npc.get('attitude', 0)):+d}"
+                + (f" ({stage})" if stage else "")
+            )
+        if len(npcs) > 10:
+            bits.append(f"… ещё {len(npcs) - 10}")
+        lines.append("**Отношения:** " + "; ".join(bits))
+
+    reputation = data.get("reputation", [])
+    if reputation:
+        lines.append(
+            "**Репутация:** "
+            + "; ".join(f"{item.get('city', '—')} {int(item.get('value', 0)):+d}" for item in reputation)
+        )
+
+    fronts = _load_brief_fronts()
+    if fronts:
+        bits = []
+        for front in fronts:
+            value = int(front.get("value", 0))
+            max_value = int(front.get("max", 0) or 0)
+            line = f"{front.get('name', '—')} {value}/{max_value}"
+            if max_value and value >= max_value:
+                line += " ⚠"
+            bits.append(line)
+        lines.append("**Фронты:** " + "; ".join(bits))
+
+    if chapter:
+        lines.append(
+            f"**Глава {chapter.get('number', '—')}. {chapter.get('title', '—')}** · статус: {chapter.get('status', '—')}"
+        )
+        lines.append("Цель главы: " + str(chapter.get("goal", "—")))
+        lines.append(
+            f"Цель игрока: {story.get('player_goal', '—')} ({story.get('goal_confidence', '—')})"
+        )
+        beats = chapter.get("beats", [])
+        if beats:
+            lines.append("Последние биты:")
+            for beat in beats[-2:]:
+                lines.append("- " + _brief(beat, 520))
+        seeds = chapter.get("seeds", [])
+        if seeds:
+            lines.append("Последнее семя: " + _brief(seeds[-1], 420))
+    else:
+        lines.append("**Глава:** —")
+
+    combat = data.get("combat", {})
+    if combat.get("active"):
+        lines.append(f"**Бой:** раунд {combat.get('round', 1)} · {combat.get('location', '—')}")
+        for unit in combat.get("combatants", []):
+            lines.append(
+                f"- {unit.get('name', '—')} ({unit.get('side', '—')}): "
+                f"ХП {unit.get('hp', 0)}/{unit.get('max_hp', unit.get('hp', 0))}, "
+                f"КД {unit.get('ac', '—')}, иниц. {unit.get('init', '—')}"
+            )
+    return "\n".join(lines)
+
+
 def cmd_show(args: argparse.Namespace) -> None:
     data = load()
+    if getattr(args, "brief", False):
+        print(render_brief(data))
+        return
     write_dashboard(data)
     print(render_dashboard(data))
 
@@ -1423,7 +1582,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_init = sub.add_parser("init", help="Создать пустое состояние, если файла нет.")
     p_init.set_defaults(func=cmd_init)
 
-    p_show = sub.add_parser("show", help="Показать дашборд и обновить DASHBOARD.md.")
+    p_show = sub.add_parser("show", help="Показать дашборд и обновить DASHBOARD.md; --brief — кратко для хода.")
+    p_show.add_argument("--brief", action="store_true", help="краткий дашборд для обычного хода (без старых битов и длинных описаний)")
     p_show.set_defaults(func=cmd_show)
 
     p_validate = sub.add_parser("validate", help="Проверить диапазоны, события и ссылки.")
