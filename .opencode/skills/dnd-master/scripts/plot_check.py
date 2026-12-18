@@ -3,8 +3,9 @@
 """Проверка «Библии сюжета» (templates/plot-bible.md) перед игрой.
 
 Ищет заглушки, отсутствие обязательных разделов и колонок, нарушения
-правил развилок, поворотов, посевов, романтических веток и финалов,
-а также фразы, назначающие выбор игрока или исход за него.
+правил развилок, поворотов, посевов, арки героя, откровений и улик
+(три следа), романтических веток и финалов, а также фразы, назначающие
+выбор игрока или исход за него.
 
 Код возврата: 0 — ошибок нет; 1 — есть ошибки (или предупреждения при --strict).
 """
@@ -402,6 +403,77 @@ class Checker:
             if paid in {"открыто", "нет", "позже", "пока открыто"}:
                 self.warn(f"[{label}] {rid}: выплата не назначена даже планом — реши, когда семя сработает, или удали его.")
 
+    def check_arc(self) -> None:
+        label = "Арка героя"
+        sec = self.require_section(label, "арка героя")
+        if sec is None:
+            return
+        fields: dict[str, tuple[str, str]] = {}
+        for _, line in sec["lines"]:
+            m = re.match(r"^\s*(?:[-*]\s*)?\*\*([^*]+?)\*\*\s*:?\s*(.*)$", line)
+            if m:
+                key = m.group(1).strip().rstrip(":").strip().lower()
+                fields[key] = (m.group(1).strip(), m.group(2).strip())
+        required = [
+            ("хочу", "Хочу (want)"),
+            ("нужно", "Нужно (need)"),
+            ("рана", "Рана"),
+            ("ложь", "Ложь"),
+            ("правда", "Правда"),
+        ]
+        values: dict[str, str] = {}
+        for stem, title in required:
+            found = next(((k, v) for k, v in fields.items() if stem in k), None)
+            if found is None:
+                self.err(f"[{label}] Нет поля «{title}» (формат `**{title}:** ...`).")
+                continue
+            _, (orig, value) = found
+            values[stem] = clean_cell(value).lower()
+            if is_placeholder(value):
+                self.err(f"[{label}] Поле «{title}» пустое или содержит шаблонную заглушку.")
+        if values.get("хочу") and values.get("хочу") == values.get("нужно"):
+            self.err(f"[{label}] «Хочу» и «Нужно» совпадают — нет внутреннего конфликта.")
+        if values.get("ложь") and values.get("ложь") == values.get("правда"):
+            self.err(f"[{label}] «Ложь» и «Правда» совпадают — арке нечего менять.")
+        mirror = next((v for k, v in fields.items() if "зеркал" in k), None)
+        if mirror is None or is_placeholder(mirror[1]):
+            self.warn(f"[{label}] Нет поля «Зеркало в финале» — чем финальный выбор похож на стартовый и чем отличается?")
+
+    def check_revelations(self) -> None:
+        label = "Откровения и улики"
+        sec = self.require_section(label, "откровен")
+        if sec is None:
+            return
+        table = self.table(sec, label)
+        if table is None:
+            return
+        columns = {
+            "id": ("id",),
+            "revelation": ("откровен",),
+            "clue1": ("след 1",),
+            "clue2": ("след 2",),
+            "clue3": ("след 3",),
+            "effect": ("меняет",),
+        }
+        idx = self.get_cols(table, label, columns)
+        if idx is None:
+            return
+        good = self.check_rows(table, label, idx, [k for k in columns if k != "id"])
+        if len(good) < 2:
+            self.err(f"[{label}] Нужно минимум 2 откровения на акт (сейчас {len(good)}).")
+        if len(good) > 9:
+            self.warn(f"[{label}] {len(good)} откровений — много. Оставь ключевые (3–7), остальное — детали.")
+        for _, cells, rid in good:
+            cleaned = [clean_cell(cells[idx[k]]).lower() for k in ("clue1", "clue2", "clue3")]
+            if any(is_missing_trace(c) for c in cleaned):
+                self.err(
+                    f"[{label}] {rid}: один из трёх следов пуст или «нет». "
+                    "На каждое откровение нужно три независимых следа."
+                )
+                continue
+            if len(set(cleaned)) < 3:
+                self.err(f"[{label}] {rid}: три следа должны быть разными — это три пути к одному выводу.")
+
     def check_romance(self) -> None:
         label = "Романтические линии"
         sec = self.require_section(label, "романтическ")
@@ -507,6 +579,8 @@ class Checker:
         self.check_branches()
         self.check_twists()
         self.check_seeds()
+        self.check_arc()
+        self.check_revelations()
         self.check_romance()
         self.check_endings()
         self.check_red_flags()
