@@ -106,6 +106,127 @@ def att_line(npc, party):
 
 # ---------- рендер ----------
 
+def _life_lines(npc):
+    life = npc.get("life") or {}
+    out = []
+    ro = life.get("routine") or {}
+    bits = []
+    for key, label in (("morning", "утро"), ("day", "день"), ("evening", "вечер")):
+        if ro.get(key):
+            bits.append(f"{label} — {ro[key]}")
+    if ro.get("busy"):
+        bits.append(f"сейчас занят(а): {ro['busy']}")
+    if ro.get("where"):
+        bits.append(f"где искать: {ro['where']}")
+    if bits:
+        out.append("  жизнь: " + "; ".join(bits))
+
+    st = life.get("state") or []
+    if st:
+        parts = []
+        for x in st:
+            s = str(x.get("tag") or "").strip()
+            if not s:
+                continue
+            if x.get("why"):
+                s += f" ({x['why']})"
+            if x.get("until"):
+                s += f" [до: {x['until']}]"
+            parts.append(s)
+        if parts:
+            out.append("  состояние: " + "; ".join(parts))
+
+    ts = life.get("tastes") or []
+    if ts:
+        labels = {"like": "любит", "dislike": "не любит", "ritual": "ритуал"}
+        parts = []
+        for kind in ("like", "dislike", "ritual"):
+            vals = [str(x.get("text", "")) for x in ts if x.get("kind", "like") == kind and x.get("text")]
+            if vals:
+                parts.append(f"{labels[kind]}: {', '.join(vals)}")
+        if parts:
+            out.append("  вкусы: " + "; ".join(parts))
+
+    ties = life.get("ties") or []
+    if ties:
+        parts = []
+        for t in ties:
+            if not t.get("name"):
+                continue
+            s = f"{t['name']} ({t.get('kind') or '—'}, {signed(t.get('bond', 0))}"
+            if t.get("duty"):
+                s += f"; долг: {t['duty']}"
+            if t.get("note"):
+                s += f"; {t['note']}"
+            parts.append(s + ")")
+        if parts:
+            out.append("  связи: " + "; ".join(parts))
+
+    ms = life.get("memory") or []
+    if ms:
+        parts = []
+        for m in ms:
+            if not m.get("event"):
+                continue
+            s = f"«{m['event']}»"
+            if m.get("as"):
+                s += f" — помнит: «{m['as']}»"
+            if m.get("feel"):
+                s += f" [{m['feel']}"
+                if m.get("weight") is not None:
+                    s += f" {m['weight']}"
+                s += "]"
+            parts.append(s)
+        if parts:
+            out.append("  память: " + "; ".join(parts))
+
+    ss = life.get("self_story") or ""
+    bs = life.get("blind_spot") or ""
+    if ss or bs:
+        s = "  о себе:"
+        if ss:
+            s += f" «{ss}»"
+        if bs:
+            s += f"; слепое пятно: {bs}"
+        out.append(s)
+
+    cf = life.get("conflict") or {}
+    cbits = []
+    if cf.get("style"):
+        cbits.append(f"в споре — {cf['style']}")
+    if cf.get("repair"):
+        cbits.append(f"мирится через: {cf['repair']}")
+    if cf.get("grudge"):
+        cbits.append(f"зло помнит: {cf['grudge']}")
+    if cbits:
+        out.append("  конфликт: " + "; ".join(cbits))
+
+    cs = life.get("code_switch") or []
+    if cs:
+        parts = [f"с {x['with']} — {x['how']}" for x in cs if x.get("with") and x.get("how")]
+        if parts:
+            out.append("  с кем как: " + "; ".join(parts))
+
+    rs = life.get("rumors") or []
+    if rs:
+        parts = []
+        for x in rs:
+            if not x.get("about") or not x.get("version"):
+                continue
+            s = f"о {x['about']}: «{x['version']}»"
+            tail = []
+            if x.get("source"):
+                tail.append(f"от {x['source']}")
+            if x.get("belief"):
+                tail.append(str(x["belief"]))
+            if tail:
+                s += " (" + ", ".join(tail) + ")"
+            parts.append(s)
+        if parts:
+            out.append("  слухи: " + "; ".join(parts))
+    return out
+
+
 def render_pack(npc, party, gm=False):
     out = []
     head = f"{npc['name']} · {npc.get('kind', 'npc')} · {npc.get('tier', 'C')}"
@@ -213,6 +334,8 @@ def render_pack(npc, party, gm=False):
         if g.get("note"):
             line += f" — {g['note']}"
         out.append(line)
+
+    out.extend(_life_lines(npc))
 
     if npc.get("not_saying"):
         out.append("Не говорит: " + "; ".join(npc["not_saying"]))
@@ -491,6 +614,260 @@ def cmd_growth(args):
         return
 
 
+def cmd_life(args):
+    r = root()
+    npc = load_npc(r, args.id)
+    life = npc.setdefault("life", {})
+    parts = list(args.parts or [])
+    action = parts[0] if parts else "show"
+    rest = parts[1:]
+    name = npc["name"]
+
+    def save_and(msg):
+        save_npc(r, npc)
+        print(f"{name}: {msg}")
+
+    if action == "show":
+        lines = _life_lines(npc)
+        if not lines:
+            print(f"{name}: живой слой пока не описан")
+            return
+        print(f"{name} — живой слой:")
+        for line in lines:
+            print(line.strip())
+        return
+
+    if action == "routine":
+        ro = life.setdefault("routine", {})
+        changed = False
+        for k in ("morning", "day", "evening", "where", "busy"):
+            v = getattr(args, k)
+            if v is not None:
+                ro[k] = v
+                changed = True
+        if not changed:
+            die("укажи --morning / --day / --evening / --where / --busy")
+        save_and("рутина обновлена")
+        return
+
+    if action == "state":
+        if not rest:
+            die("state add <тег> [--why ...] [--until ...] | state clear <тег|all>")
+        op = rest[0]
+        states = life.setdefault("state", [])
+        if op == "add":
+            if len(rest) < 2 or not rest[1].strip():
+                die("нужен тег состояния")
+            tag = rest[1].strip()
+            item = next((x for x in states if x.get("tag") == tag), None)
+            if item is None:
+                item = {"tag": tag, "why": "", "until": ""}
+                states.append(item)
+            if args.why is not None:
+                item["why"] = args.why
+            if args.until is not None:
+                item["until"] = args.until
+            save_and(f"состояние «{tag}»")
+            return
+        if op == "clear":
+            if len(rest) < 2:
+                die("state clear <тег|all>")
+            target = rest[1]
+            if target == "all":
+                life["state"] = []
+            else:
+                life["state"] = [x for x in states if x.get("tag") != target]
+            save_and(f"состояние снято: {target}")
+            return
+        die("state: только add или clear")
+
+    if action == "taste":
+        if not rest:
+            die("taste add <текст> --kind like|dislike|ritual | taste remove <текст>")
+        op = rest[0]
+        tastes = life.setdefault("tastes", [])
+        if op == "add":
+            if len(rest) < 2 or not rest[1].strip():
+                die("нужен текст вкуса или ритуала")
+            text = rest[1].strip()
+            kind = args.kind or "like"
+            if kind not in ("like", "dislike", "ritual"):
+                die("--kind: like | dislike | ritual")
+            item = next((x for x in tastes if x.get("text") == text), None)
+            if item is None:
+                tastes.append({"kind": kind, "text": text})
+            else:
+                item["kind"] = kind
+            save_and(f"вкус/ритуал: {text}")
+            return
+        if op == "remove":
+            if len(rest) < 2:
+                die("taste remove <текст>")
+            text = rest[1]
+            before = len(tastes)
+            life["tastes"] = [x for x in tastes if x.get("text") != text]
+            if len(life["tastes"]) == before:
+                die("такой вкус не найден")
+            save_and("вкус убран")
+            return
+        die("taste: add или remove")
+
+    if action == "tie":
+        if not rest:
+            die("tie add <имя> [--kind ...] [--bond N] [--duty ...] [--note ...] | tie remove <имя>")
+        op = rest[0]
+        ties = life.setdefault("ties", [])
+        if op == "add":
+            if len(rest) < 2 or not rest[1].strip():
+                die("нужно имя связи")
+            tname = rest[1].strip()
+            bond = args.bond if args.bond is not None else 0
+            if not -5 <= bond <= 5:
+                die("--bond в диапазоне −5..+5")
+            item = next((x for x in ties if x.get("name") == tname), None)
+            if item is None:
+                item = {"name": tname, "kind": "", "bond": 0, "duty": "", "note": ""}
+                ties.append(item)
+            if args.kind is not None:
+                item["kind"] = args.kind
+            if args.bond is not None:
+                item["bond"] = bond
+            if args.duty is not None:
+                item["duty"] = args.duty
+            if args.note is not None:
+                item["note"] = args.note
+            save_and(f"связь «{tname}»")
+            return
+        if op == "remove":
+            if len(rest) < 2:
+                die("tie remove <имя>")
+            tname = rest[1]
+            before = len(ties)
+            life["ties"] = [x for x in ties if x.get("name") != tname]
+            if len(life["ties"]) == before:
+                die("такая связь не найдена")
+            save_and("связь убрана")
+            return
+        die("tie: add или remove")
+
+    if action == "memory":
+        if not rest:
+            die("memory add <событие> [--as ...] [--feel ...] [--weight 1..3] | memory remove <номер>")
+        op = rest[0]
+        ms = life.setdefault("memory", [])
+        if op == "add":
+            if len(rest) < 2 or not rest[1].strip():
+                die("нужно событие")
+            event = rest[1].strip()
+            weight = args.weight if args.weight is not None else 1
+            if weight not in (1, 2, 3):
+                die("--weight: 1..3")
+            ms.append({
+                "event": event,
+                "as": args.as_ or "",
+                "feel": args.feel or "",
+                "weight": weight,
+            })
+            save_and("запись памяти добавлена")
+            return
+        if op == "remove":
+            if len(rest) < 2:
+                die("memory remove <номер>")
+            try:
+                idx = int(rest[1])
+            except ValueError:
+                die("номер памяти должен быть числом")
+            if not 1 <= idx <= len(ms):
+                die("нет такой записи памяти")
+            ms.pop(idx - 1)
+            save_and("запись памяти убрана")
+            return
+        die("memory: add или remove")
+
+    if action == "self":
+        if args.story is None and args.blind is None:
+            die("укажи --story и/или --blind")
+        if args.story is not None:
+            life["self_story"] = args.story
+        if args.blind is not None:
+            life["blind_spot"] = args.blind
+        save_and("самоописание обновлено")
+        return
+
+    if action == "conflict":
+        if args.style is None and args.repair is None and args.grudge is None:
+            die("укажи --style / --repair / --grudge")
+        cf = life.setdefault("conflict", {})
+        if args.style is not None:
+            cf["style"] = args.style
+        if args.repair is not None:
+            cf["repair"] = args.repair
+        if args.grudge is not None:
+            cf["grudge"] = args.grudge
+        save_and("стиль конфликта обновлён")
+        return
+
+    if action == "codeswitch":
+        if not rest:
+            die("codeswitch add <с кем> <как> | codeswitch remove <с кем>")
+        op = rest[0]
+        cs = life.setdefault("code_switch", [])
+        if op == "add":
+            if len(rest) < 3:
+                die("нужны: с кем и как")
+            with_, how = rest[1].strip(), rest[2].strip()
+            item = next((x for x in cs if x.get("with") == with_), None)
+            if item is None:
+                cs.append({"with": with_, "how": how})
+            else:
+                item["how"] = how
+            save_and("манера общения добавлена")
+            return
+        if op == "remove":
+            if len(rest) < 2:
+                die("codeswitch remove <с кем>")
+            with_ = rest[1]
+            before = len(cs)
+            life["code_switch"] = [x for x in cs if x.get("with") != with_]
+            if len(life["code_switch"]) == before:
+                die("такая манера не найдена")
+            save_and("манера общения убрана")
+            return
+        die("codeswitch: add или remove")
+
+    if action == "rumor":
+        if not rest:
+            die("rumor add <о ком> <версия> [--source ...] [--belief ...] | rumor remove <номер>")
+        op = rest[0]
+        rs = life.setdefault("rumors", [])
+        if op == "add":
+            if len(rest) < 3:
+                die("нужны: о ком и версия слуха")
+            rs.append({
+                "about": rest[1].strip(),
+                "version": rest[2].strip(),
+                "source": args.source or "",
+                "belief": args.belief or "",
+            })
+            save_and("слух записан")
+            return
+        if op == "remove":
+            if len(rest) < 2:
+                die("rumor remove <номер>")
+            try:
+                idx = int(rest[1])
+            except ValueError:
+                die("номер слуха должен быть числом")
+            if not 1 <= idx <= len(rs):
+                die("нет такого слуха")
+            rs.pop(idx - 1)
+            save_and("слух убран")
+            return
+        die("rumor: add или remove")
+
+    die(f"неизвестное действие жизни: {action}")
+
+
 def cmd_att(args):
     r = root()
     npc = load_npc(r, args.id)
@@ -656,6 +1033,7 @@ def blank_npc(nid, name, tier="C", kind="npc"):
         "attitude": {},
         "episodes": [],
         "growth": [],
+        "life": {},
     }
     if kind == "companion":
         npc["companion"] = {
@@ -1061,6 +1439,33 @@ def cmd_lint(args):
             if not 0 <= val <= mx:
                 bad(f"влияние «{gid}»: ступень {val} вне 0..{mx}")
 
+        life = n.get("life") or {}
+        if life:
+            for x in life.get("state") or []:
+                if not x.get("tag"):
+                    bad("состояние без тега")
+            for x in life.get("tastes") or []:
+                if x.get("kind", "like") not in ("like", "dislike", "ritual"):
+                    bad(f"вкус «{x.get('text', '?')}»: kind вне like/dislike/ritual")
+                if not x.get("text"):
+                    bad("вкус без текста")
+            for t in life.get("ties") or []:
+                if not t.get("name"):
+                    bad("связь без имени")
+                if not -5 <= t.get("bond", 0) <= 5:
+                    bad(f"связь «{t.get('name')}»: bond вне −5..5")
+            for m in life.get("memory") or []:
+                if not m.get("event"):
+                    bad("память без события")
+                if not 1 <= m.get("weight", 1) <= 3:
+                    bad(f"память «{m.get('event')}»: weight вне 1..3")
+            for x in life.get("code_switch") or []:
+                if not x.get("with") or not x.get("how"):
+                    bad("с кем как: нужны with и how")
+            for x in life.get("rumors") or []:
+                if not x.get("about") or not x.get("version"):
+                    bad("слух без about/version")
+
         if n.get("kind") == "companion":
             c = n.get("companion") or {}
             if not c.get("now_wants"):
@@ -1168,6 +1573,32 @@ def main():
     p.add_argument("--days", type=int, default=0)
     p.add_argument("--n", type=int, default=0)
     p.set_defaults(func=cmd_growth)
+
+    p = sub.add_parser("life")
+    p.add_argument("id")
+    p.add_argument("parts", nargs="*")
+    p.add_argument("--morning", default=None)
+    p.add_argument("--day", default=None)
+    p.add_argument("--evening", default=None)
+    p.add_argument("--where", default=None)
+    p.add_argument("--busy", default=None)
+    p.add_argument("--why", default=None)
+    p.add_argument("--until", default=None)
+    p.add_argument("--kind", default=None)
+    p.add_argument("--bond", type=int, default=None)
+    p.add_argument("--duty", default=None)
+    p.add_argument("--note", default=None)
+    p.add_argument("--as", dest="as_", default=None)
+    p.add_argument("--feel", default=None)
+    p.add_argument("--weight", type=int, default=None)
+    p.add_argument("--story", default=None)
+    p.add_argument("--blind", default=None)
+    p.add_argument("--style", default=None)
+    p.add_argument("--repair", default=None)
+    p.add_argument("--grudge", default=None)
+    p.add_argument("--source", default=None)
+    p.add_argument("--belief", default=None)
+    p.set_defaults(func=cmd_life)
 
     p = sub.add_parser("att")
     p.add_argument("id")
