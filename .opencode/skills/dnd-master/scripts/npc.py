@@ -12,6 +12,9 @@
   py -3 npc.py promise saira "вернусь за тобой"
   py -3 npc.py resolve saira 1 --broken
   py -3 npc.py clock saira +1
+  py -3 npc.py mask saira --stage симпатия --pull 4 --trust 2 --why "притворяется"
+  py -3 npc.py tempt saira start --who "принц" --offer "брак и войско" --stakes "долг" --max 5
+  py -3 npc.py growth saira add school --source "учёба у писаря" --direction "речь и манеры" --step-days 30
   py -3 npc.py lint
   py -3 npc.py session
   py -3 npc.py session end
@@ -175,9 +178,41 @@ def render_pack(npc, party, gm=False):
         rv = ro.get("rival")
         if rv:
             out.append(f"  соперница: {rv.get('name') or rv.get('id')} — «{rv.get('opinion', '')}», связь {signed(rv.get('bond', 0))}")
+        mk = ro.get("mask")
+        if mk:
+            bits = []
+            if mk.get("stage"):
+                bits.append(str(mk["stage"]))
+            if mk.get("pull") is not None:
+                bits.append(f"тяга {mk['pull']}")
+            if mk.get("trust") is not None:
+                bits.append(f"доверие {mk['trust']}")
+            line = "  маска (показное): " + " · ".join(bits)
+            if mk.get("why"):
+                line += f" — {mk['why']}"
+            out.append(line)
+        tp = ro.get("temptation")
+        if tp:
+            line = (
+                f"  соблазн/сватовство: {tp.get('who', '?')} — {tp.get('offer', '')}"
+                f" · колебание {tp.get('value', 0)}/{tp.get('max', 5)}"
+            )
+            if tp.get("stakes"):
+                line += f" · ставка: {tp['stakes']}"
+            out.append(line)
         if ro.get("cost"):
             last = ro["cost"][-1]
             out.append(f"  цена: {last['text']} (s{last.get('s', '?')})")
+
+    for g in npc.get("growth") or []:
+        line = (
+            f"  среда: {g.get('source', '?')} → {g.get('direction', '')}"
+            f" · {g.get('value', 0)}/{g.get('max', 4)}"
+            f" (дней {g.get('days', 0)}, шаг {g.get('step_days', 30)} дн.)"
+        )
+        if g.get("note"):
+            line += f" — {g['note']}"
+        out.append(line)
 
     if npc.get("not_saying"):
         out.append("Не говорит: " + "; ".join(npc["not_saying"]))
@@ -276,6 +311,184 @@ def cmd_feel(args):
         ro["stage"] = args.stage
     save_npc(r, npc)
     print(f"{npc['name']}: {ro['stage']} · тяга {ro.get('pull', 0)} · доверие {ro.get('trust', 0)}")
+
+
+def cmd_mask(args):
+    r = root()
+    npc = load_npc(r, args.id)
+    ro = npc.setdefault("romance", {"stage": "интерес", "pull": 0, "trust": 0})
+    if args.clear:
+        ro.pop("mask", None)
+        save_npc(r, npc)
+        print(f"{npc['name']}: маска снята; настоящие чувства — {ro.get('stage', 'интерес')} · тяга {ro.get('pull', 0)} · доверие {ro.get('trust', 0)}")
+        return
+    mk = ro.setdefault("mask", {})
+    if args.stage is not None:
+        mk["stage"] = args.stage
+    if args.pull is not None:
+        mk["pull"] = max(0, min(10, args.pull))
+    if args.trust is not None:
+        mk["trust"] = max(0, min(10, args.trust))
+    if args.why:
+        mk["why"] = args.why
+    if not mk:
+        die("укажи --stage / --pull / --trust / --why или --clear")
+    save_npc(r, npc)
+    bits = [str(mk.get("stage", "—"))]
+    if mk.get("pull") is not None:
+        bits.append(f"тяга {mk['pull']}")
+    if mk.get("trust") is not None:
+        bits.append(f"доверие {mk['trust']}")
+    line = f"{npc['name']}: маска (показное) — " + " · ".join(bits)
+    if mk.get("why"):
+        line += f" — {mk['why']}"
+    print(line)
+    print(f"  настоящее: {ro.get('stage', 'интерес')} · тяга {ro.get('pull', 0)} · доверие {ro.get('trust', 0)}")
+
+
+def cmd_tempt(args):
+    r = root()
+    npc = load_npc(r, args.id)
+    ro = npc.setdefault("romance", {"stage": "интерес", "pull": 0, "trust": 0})
+    action = args.action or "show"
+    tp = ro.get("temptation")
+
+    def show():
+        if not tp:
+            print(f"{npc['name']}: активного соблазна/сватовства нет")
+            return
+        line = f"{npc['name']}: {tp.get('who', '?')} — {tp.get('offer', '')} · колебание {tp.get('value', 0)}/{tp.get('max', 5)}"
+        if tp.get("stakes"):
+            line += f" · ставка: {tp['stakes']}"
+        if tp.get("why"):
+            line += f" — {tp['why']}"
+        print(line)
+
+    if action == "show":
+        show()
+        return
+    if action == "clear":
+        ro.pop("temptation", None)
+        save_npc(r, npc)
+        print(f"{npc['name']}: соблазн/сватовство снято")
+        return
+    if action == "start":
+        if tp:
+            die("соблазн уже идёт — сначала tick/set или clear")
+        if not args.who:
+            die("нужен --who (кто сватается/соблазняет)")
+        mx = args.max or 5
+        if mx < 2:
+            die("--max должно быть ≥ 2")
+        ro["temptation"] = {
+            "who": args.who,
+            "offer": args.offer,
+            "stakes": args.stakes,
+            "value": 0,
+            "max": mx,
+            "why": args.why,
+        }
+        tp = ro["temptation"]
+        save_npc(r, npc)
+        show()
+        return
+    if not tp:
+        die("соблазна нет — сначала start")
+    mx = int(tp.get("max", 5))
+    if action == "tick":
+        tp["value"] = max(0, min(mx, int(tp.get("value", 0)) + args.n))
+    elif action == "set":
+        tp["value"] = max(0, min(mx, args.n))
+    if args.why:
+        tp["why"] = args.why
+    save_npc(r, npc)
+    show()
+    if tp["value"] >= mx:
+        print("⚠ КОЛЕБАНИЕ ПОЛНО: сцена выбора — любовь / долг / отсрочка (не решай за НПС автоматически).")
+
+
+def cmd_growth(args):
+    r = root()
+    npc = load_npc(r, args.id)
+    gl = npc.setdefault("growth", [])
+    action = args.action or "list"
+    key = args.key
+
+    def line_of(g):
+        s = (
+            f"{g.get('id', '?')}: {g.get('source', '?')} → {g.get('direction', '')}"
+            f" · {g.get('value', 0)}/{g.get('max', 4)}"
+            f" (дней {g.get('days', 0)}, шаг {g.get('step_days', 30)} дн.)"
+        )
+        if g.get("note"):
+            s += f" — {g['note']}"
+        return s
+
+    if action == "list":
+        if not gl:
+            print(f"{npc['name']}: влияний среды нет")
+            return
+        for g in gl:
+            print(line_of(g))
+        return
+    if not key:
+        die("нужен ключ влияния (например, school)")
+    if action == "add":
+        if any(g.get("id") == key for g in gl):
+            die(f"влияние «{key}» уже есть")
+        if not args.source or not args.direction:
+            die("нужны --source и --direction")
+        mx = args.max or 4
+        sd = args.step_days or 30
+        if mx < 2:
+            die("--max должно быть ≥ 2")
+        if sd < 14:
+            die("--step-days должно быть ≥ 14: привычки меняются месяцами, не мгновенно")
+        g = {
+            "id": key,
+            "source": args.source,
+            "direction": args.direction,
+            "value": 0,
+            "max": mx,
+            "step_days": sd,
+            "days": 0,
+            "note": args.note,
+        }
+        gl.append(g)
+        save_npc(r, npc)
+        print(f"{npc['name']}: среда «{key}» добавлена — {line_of(g)}")
+        return
+    g = next((x for x in gl if x.get("id") == key), None)
+    if not g:
+        die(f"нет влияния «{key}»")
+    if action == "tick":
+        if args.days <= 0:
+            die("нужно --days > 0: только реальные игровые дни в этой среде")
+        before = int(g.get("value", 0))
+        g["days"] = int(g.get("days", 0)) + args.days
+        sd = max(1, int(g.get("step_days", 30)))
+        mx = int(g.get("max", 4))
+        g["value"] = min(mx, g["days"] // sd)
+        if args.note:
+            g["note"] = args.note
+        save_npc(r, npc)
+        print(f"{npc['name']}: «{key}» — дней {g['days']}, ступень {g['value']}/{mx}")
+        if g["value"] > before:
+            print(f"ШАГ +{g['value'] - before}: одна маленькая перемена в сторону «{g.get('direction', '')}». Покажи её в сцене, не объявляй.")
+        if g["value"] >= mx:
+            print("УКОРЕНИЛОСЬ: привычка стала частью НПС; в сильном стрессе может вернуться старое.")
+        return
+    if action == "remove":
+        npc["growth"] = [x for x in gl if x.get("id") != key]
+        save_npc(r, npc)
+        print(f"{npc['name']}: влияние «{key}» убрано")
+        return
+    if action == "set":
+        mx = int(g.get("max", 4))
+        g["value"] = max(0, min(mx, args.n))
+        save_npc(r, npc)
+        print(f"{npc['name']}: «{key}» — ступень {g['value']}/{mx}")
+        return
 
 
 def cmd_att(args):
@@ -442,6 +655,7 @@ def blank_npc(nid, name, tier="C", kind="npc"):
         "not_knows": [],
         "attitude": {},
         "episodes": [],
+        "growth": [],
     }
     if kind == "companion":
         npc["companion"] = {
@@ -807,6 +1021,45 @@ def cmd_lint(args):
             rv = ro.get("rival")
             if rv and not npc_path(r, rv.get("id", "")).exists():
                 bad(f"соперница «{rv.get('id')}» не существует")
+            mk = ro.get("mask")
+            if mk:
+                if mk.get("stage") is not None and mk["stage"] not in STAGES:
+                    bad(f"маска: неизвестная стадия «{mk.get('stage')}»")
+                for fld in ("pull", "trust"):
+                    if fld in mk and not 0 <= mk[fld] <= 10:
+                        bad(f"маска: {fld} вне 0..10")
+            tp = ro.get("temptation")
+            if tp:
+                mx = tp.get("max", 5)
+                val = tp.get("value", 0)
+                if not tp.get("who"):
+                    bad("соблазн без «who»")
+                if mx < 2:
+                    bad("соблазн: max < 2")
+                if not 0 <= val <= mx:
+                    bad(f"соблазн: колебание {val} вне 0..{mx}")
+                elif val >= mx:
+                    bad(f"колебание полно ({val}/{mx}) — разыграй сцену выбора: любовь / долг / отсрочка")
+
+        seen_growth = set()
+        for g in n.get("growth") or []:
+            gid = g.get("id", "?")
+            if not gid or gid == "?":
+                bad("влияние среды без id")
+            if gid in seen_growth:
+                bad(f"влияние среды «{gid}» повторяется")
+            seen_growth.add(gid)
+            if not g.get("source") or not g.get("direction"):
+                bad(f"влияние «{gid}» без source/direction")
+            mx = g.get("max", 4)
+            val = g.get("value", 0)
+            sd = g.get("step_days", 30)
+            if mx < 2:
+                bad(f"влияние «{gid}»: max < 2")
+            if not isinstance(sd, int) or sd < 14:
+                bad(f"влияние «{gid}»: шаг {sd} дн. слишком быстрый (нужно ≥ 14: привычки меняются месяцами)")
+            if not 0 <= val <= mx:
+                bad(f"влияние «{gid}»: ступень {val} вне 0..{mx}")
 
         if n.get("kind") == "companion":
             c = n.get("companion") or {}
@@ -882,6 +1135,39 @@ def main():
     p.add_argument("--trust", type=int, default=0)
     p.add_argument("--stage", default=None)
     p.set_defaults(func=cmd_feel)
+
+    p = sub.add_parser("mask")
+    p.add_argument("id")
+    p.add_argument("--stage", default=None, choices=STAGES)
+    p.add_argument("--pull", type=int, default=None)
+    p.add_argument("--trust", type=int, default=None)
+    p.add_argument("--why", default="")
+    p.add_argument("--clear", action="store_true")
+    p.set_defaults(func=cmd_mask)
+
+    p = sub.add_parser("tempt")
+    p.add_argument("id")
+    p.add_argument("action", nargs="?", default="show", choices=["show", "start", "tick", "set", "clear"])
+    p.add_argument("--who", default="")
+    p.add_argument("--offer", default="")
+    p.add_argument("--stakes", default="")
+    p.add_argument("--max", type=int, default=0)
+    p.add_argument("--n", type=int, default=1)
+    p.add_argument("--why", default="")
+    p.set_defaults(func=cmd_tempt)
+
+    p = sub.add_parser("growth")
+    p.add_argument("id")
+    p.add_argument("action", nargs="?", default="list", choices=["list", "add", "tick", "set", "remove"])
+    p.add_argument("key", nargs="?", default="")
+    p.add_argument("--source", default="")
+    p.add_argument("--direction", default="")
+    p.add_argument("--note", default="")
+    p.add_argument("--max", type=int, default=0)
+    p.add_argument("--step-days", dest="step_days", type=int, default=0)
+    p.add_argument("--days", type=int, default=0)
+    p.add_argument("--n", type=int, default=0)
+    p.set_defaults(func=cmd_growth)
 
     p = sub.add_parser("att")
     p.add_argument("id")

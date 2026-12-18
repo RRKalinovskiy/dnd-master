@@ -42,3 +42,4 @@ romance: интерес | 2 | 1
 # now_wants, cant_stand, order_conflict, clock, unprompted, idle,
 # romance (стадия | тяга | доверие), attraction_profile, criteria,
 # will_not_forgive, portrait (утверждение = состояние), promise (текст = статус)
+# mask, temptation, growth — не в тексте черновика; ставятся командами mask / tempt / growth.
