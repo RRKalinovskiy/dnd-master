@@ -3,7 +3,8 @@
 """Проверка сцены на деградацию описаний и диалогов.
 
 Не оценивает художественность. Ловит измеримые признаки: короткие реплики,
-малую долю диалога, служебные обмены, повторяющиеся зачины и ИИ-обороты.
+малую долю диалога, служебные обмены, повторяющиеся зачины, ИИ-обороты
+и эмоциональный слой (телесные/действенные сигналы, подтекст, ярлыки, клише).
 
 Запуск:
     py -3 state/scene_check.py --file state/drafts/scene.md
@@ -51,6 +52,104 @@ AI_TELLS = [
     "нельзя не сказать",
 ]
 
+# Эмоциональный слой: эвристики для диагностики, а не оценка качества.
+EMOTION_LABEL_PATTERNS = [
+    r"\bгруст\w*", r"\bпечальн\w*", r"\bрадост\w*", r"\bсчастлив\w*",
+    r"\bвесел\w*", r"\bиспуг\w*", r"\bтревог\w*", r"\bтревожн\w*",
+    r"\bволновал\w*", r"\bволнен\w*", r"\bвзволнован\w*", r"\bрастерян\w*",
+    r"\bсердит\w*", r"\bраздраж\w*", r"\bразозл\w*", r"\bзлил\w*",
+    r"\bзл(?:ой|ая|ое|ые|ым|ому|ую|ых|ого|ой)\b", r"\bзлост\w*", r"\bзол\b", r"\bзла\b", r"\bзлы\b",
+    r"\bобижен\w*", r"\bобидн\w*", r"\bобид(?:а|ы|е|у|ой|ам|ами|ах)\b",
+    r"\bудивлен\w*", r"\bудивлён\w*", r"\bизумлен\w*", r"\bизумлён\w*", r"\bудивил\w*",
+    r"\bвосхищен\w*", r"\bвосхищён\w*", r"\bвосхищ\w*", r"\bвосторг\w*",
+    r"\bблагодарн\w*", r"\bнежн\w*", r"\bнежност\w*", r"\bвиноват\w*",
+    r"\bвин(?:а|ы|е|у|ой)\b", r"\bстыд\w*", r"\bстыдн\w*", r"\bстыдлив\w*",
+    r"\bсмущ\w*", r"\bсмущен\w*", r"\bсмущён\w*", r"\bгорд\w*", r"\bгордост\w*",
+    r"\bбеспокой\w*", r"\bбеспокоен\w*", r"\bстрах\w*", r"\bстрашн\w*",
+    r"\bбоял(?:ся|ась|ось|ись)\b", r"\bбоится\b", r"\bбоятся\b", r"\bбоюсь\b",
+    r"\bбоишься\b", r"\bжалост\w*", r"\bревност\w*", r"\bревну\w*", r"\bзавист\w*",
+    r"\bзавиду\w*", r"\bотчаян\w*", r"\bотчаяни\w*", r"\bбезнадеж\w*", r"\bбезнадёж\w*",
+    r"\bтоск\w*", r"\bгорест\w*", r"\bскорб\w*", r"\bоблегчен\w*", r"\bоблегчён\w*",
+    r"\bдосад\w*", r"\bвозмущен\w*", r"\bвозмущён\w*", r"\bвозмущ\w*", r"\bпаник\w*",
+    r"\bужас\w*", r"\bумилен\w*", r"\bумилён\w*", r"\bнеловк\w*", r"\bсмущени\w*",
+    r"\bсчасть\w*", r"\bлюбовь\b", r"\bвлюблен\w*", r"\bвлюблён\w*", r"\bвлюбил\w*",
+    r"\bненавист\w*", r"\bненавидел\w*", r"\bпрезрен\w*", r"\bжалко\b",
+    r"\bрасстро\w*", r"\bогорч\w*", r"\bподавлен\w*", r"\bудруч\w*",
+    r"\bпотрясен\w*", r"\bпотрясён\w*", r"\bошеломлен\w*", r"\bошеломлён\w*",
+]
+
+BODY_SIGNAL_PATTERNS = [
+    r"\bдыхан\w+", r"\bвдох\w*", r"\bвыдох\w*", r"\bзадышал\w*", r"\bдыша\w+",
+    r"\bсжал\w*", r"\bсжав\w*", r"\bстиснул\w*", r"\bстиснув\w*", r"\bвцепил\w*",
+    r"\bзадрожал\w*", r"\bдрожал\w*", r"\bдрожащ\w*", r"\bдрогн\w*", r"\bдрогнул\w*",
+    r"\bвздрогнул\w*", r"\bвздрагива\w*", r"\bсглотнул\w*", r"\bпобледнел\w*",
+    r"\bпобледн\w*", r"\bпокраснел\w*", r"\bпорозовел\w*", r"\bпобагровел\w*",
+    r"\bпобелел\w*", r"\bотшатнул\w*", r"\bотвернул\w*", r"\bотвернувшись\b",
+    r"\bзамер\w*", r"\bзастыл\w*",
+    r"\b(?:пальц|палец|ладон|рука|руки|руку|рукой|кулак|кист|плеч|губ|челюст|горл)\w*\b"
+    r"[^.!?\n]{0,40}\b(?:сжал|сжала|стиснул|стиснула|дрогн|задрож|замер|побелел|"
+    r"покраснел|вцепил|прижал|прижала|накрыл|накрыла|отпустил|отпустила|убрал|"
+    r"убрала|спрятал|спрятала|потер|обхватил|обхватила|схватил|схватила|закусил|"
+    r"кусал|кусала)\w*",
+    r"\b(?:сжал|сжала|стиснул|стиснула|вцепил|прижал|прижала|накрыл|накрыла|потер|"
+    r"обхватил|обхватила|схватил|схватила|закусил|кусал|кусала)\w*[^.!?\n]{0,30}"
+    r"\b(?:пальц|палец|ладон|рука|руки|руку|рукой|кулак|кист|плеч|губ|челюст)\w*",
+    r"\b(?:отвел|отвела|отвели|поднял|подняла|подняли|опустил|опустила|опустили)\w*"
+    r"\s+(?:взгляд|глаза|голову)\b",
+    r"\b(?:посмотрел|посмотрела|посмотрели|смотрел|смотрела|смотрели|глядел|глядела)\w*"
+    r"\s+(?:в сторону|мимо|в пол|себе под ноги|на свои руки|в окно|на дверь)\b",
+    r"\b(?:голос|голосом|голосе)\w*\b[^.!?\n]{0,35}\b(?:тих|тише|сорвал|дрогн|сел|"
+    r"стих|охрип|упал|изменил|жестк|холодн|ласков|шепот|дрож|прервал|сломал|"
+    r"сорвался|дрогнул|понизил)\w*",
+    r"\b(?:прошептал|прошипел|выдавил|выкрикнул|шепнул|буркнул|пробормотал|"
+    r"рявкнул|воскликнул|усмехн|усмешк|улыбн|улыбк|нахмур|поморщил|скривил|"
+    r"вздохн|всхлип|заплакал|расплакал|смахнул|вытер)\w*",
+    r"\bпожал\w*\s+плеч\w*",
+    r"\bслёз\w*", r"\bслез(?:а|ы|ам|ами|ах|у|ой|е)\b",
+    r"\bдрожь\b",
+]
+
+SUBTEXT_PATTERNS = [
+    r"\bне договорил\w*", r"\bне закончил\w*", r"\bосек\w*", r"\bзапнул\w*",
+    r"\bперебил\w*", r"\bперебив\w*", r"\bперебивая\b",
+    r"\bзамолчал\w*", r"\bне ответил\w*", r"\bне ответила\w*", r"\bпромолчал\w*",
+    r"\bпомолчал\w*", r"\bмолча\b", r"\bмолчани\w+", r"\bтишин\w+", r"\bпауз\w*",
+    r"\bвместо ответа\b", r"\bне сразу\b", r"\bне стал\w* отвечать\b",
+    r"\bне стала\w* отвечать\b", r"\bотвел\w* тему\b", r"\bперевел\w* разговор\b",
+    r"\bперевёл\w* разговор\b", r"\bуклонил\w*", r"\bничего не сказал\w*",
+    r"\bничего не ответил\w*", r"\bсловно не слышал\w*", r"\bкак будто не услышал\w*",
+    r"\bне поднимая глаз\b", r"\bне глядя\b", r"\bповторил\w*", r"\bповторив\b",
+    r"\bэхом\b",
+]
+
+EMOTION_CLICHE_PATTERNS = [
+    r"\bсердце\s+(?:сжалось|замерло|билось|колотилось|ёкнуло|екнуло|упало|"
+    r"пропустило|разрывалось|оборвалось)\b",
+    r"\bмурашк\w*", r"\bкровь\s+(?:застыла|стынет|закипела)\b",
+    r"\bдуша\s+(?:ушла\s+в\s+пятки|замерла|оборвалась)\b",
+    r"\bком\s+(?:в|подкатил\s+к)\s+горл\w*", r"\bподкосились\s+колени\b",
+    r"\bзадержал\w*\s+дыхани\w*", r"\bвыдохнул\w*[^.!?\n]{0,25}не\s+заметив\b",
+    r"\bне\s+замеча\w*[^.!?\n]{0,25}задержал\w*\s+дыхани\w*",
+    r"\bодинок\w*\s+слез\w*", r"\bслез\w*\s+скатил\w*",
+    r"\b(?:щёки|щеки)\s+(?:вспыхнули|покраснели|запылали)\b",
+    r"\bв\s+глазах\s+(?:читал\w*|стоял\w*|блестел\w*|застыл\w*)\s+"
+    r"(?:боль|страх|ужас|печаль|тоск\w*|слез\w*)\b",
+    r"\bвсё\s+внутри\s+оборвалось\b", r"\bвсе\s+внутри\s+оборвалось\b",
+]
+
+CONFESSION_PATTERNS = [
+    r"\bя\s+(?:боюсь|люблю|ненавижу|злюсь|рад|рада|рады|счастлив|счастлива|"
+    r"виноват|виновата|прошу|прости)\b",
+    r"\bмне\s+(?:страшно|больно|стыдно|тревожно|обидно|жаль|радостно|тяжело)\b",
+    r"\bпрости\b", r"\bпрощаю\b",
+]
+
+BODY_SIGNAL_PATTERNS = [re.compile(pattern, re.IGNORECASE) for pattern in BODY_SIGNAL_PATTERNS]
+SUBTEXT_PATTERNS = [re.compile(pattern, re.IGNORECASE) for pattern in SUBTEXT_PATTERNS]
+EMOTION_LABEL_PATTERNS = [re.compile(pattern, re.IGNORECASE) for pattern in EMOTION_LABEL_PATTERNS]
+EMOTION_CLICHE_PATTERNS = [re.compile(pattern, re.IGNORECASE) for pattern in EMOTION_CLICHE_PATTERNS]
+CONFESSION_PATTERNS = [re.compile(pattern, re.IGNORECASE) for pattern in CONFESSION_PATTERNS]
+
 MODES = {
     "dialogue": {
         "min_words": 500,
@@ -59,6 +158,7 @@ MODES = {
         "max_short_share": 0.75,
         "max_consecutive_short": 3,
         "min_share": 0.30,
+        "min_emotion": 4,
     },
     "combat": {
         "min_words": 300,
@@ -67,6 +167,7 @@ MODES = {
         "max_short_share": 0.90,
         "max_consecutive_short": 4,
         "min_share": 0.10,
+        "min_emotion": 2,
     },
     "description": {
         "min_words": 400,
@@ -75,6 +176,7 @@ MODES = {
         "max_short_share": 1.0,
         "max_consecutive_short": 99,
         "min_share": 0.0,
+        "min_emotion": 3,
     },
 }
 
@@ -90,6 +192,19 @@ def setup_stdout() -> None:
 
 def words(text: str) -> list[str]:
     return WORD_RE.findall(text)
+
+
+def count_patterns(text: str, patterns: list[re.Pattern], limit_examples: int = 3) -> tuple[int, list[str]]:
+    total = 0
+    examples: list[str] = []
+    for pattern in patterns:
+        for match in pattern.finditer(text):
+            total += 1
+            if len(examples) < limit_examples:
+                word = match.group(0).strip().lower()
+                if word and word not in examples:
+                    examples.append(word)
+    return total, examples
 
 
 def analyze(text: str) -> dict:
@@ -143,6 +258,16 @@ def analyze(text: str) -> dict:
     pause_count = lowered.count("пауза")
     silence_count = lowered.count("долго молчит")
 
+    narration_text = "\n".join(line for line in lines if not DIALOGUE_RE.match(line.strip()))
+    dialogue_text = "\n".join(reply["text"] for reply in replies)
+    ellipsis_replies = sum(1 for reply in replies if "…" in reply["text"] or "..." in reply["text"])
+    body_signals, _ = count_patterns(text, BODY_SIGNAL_PATTERNS)
+    subtext_hits, _ = count_patterns(text, SUBTEXT_PATTERNS)
+    subtext_markers = subtext_hits + ellipsis_replies
+    emotion_labels, label_examples = count_patterns(narration_text, EMOTION_LABEL_PATTERNS)
+    emotion_cliches, cliche_examples = count_patterns(text, EMOTION_CLICHE_PATTERNS)
+    confessions, _ = count_patterns(dialogue_text, CONFESSION_PATTERNS)
+
     return {
         "total_words": total_words,
         "replies": replies,
@@ -164,6 +289,14 @@ def analyze(text: str) -> dict:
         "pause_count": pause_count,
         "silence_count": silence_count,
         "banned": [reply["text"] for reply in replies if reply["banned"]],
+        "emotion_body": body_signals,
+        "emotion_subtext": subtext_markers,
+        "emotion_labels": emotion_labels,
+        "emotion_label_examples": label_examples,
+        "emotion_cliches": emotion_cliches,
+        "emotion_cliche_examples": cliche_examples,
+        "confessions": confessions,
+        "ellipsis_replies": ellipsis_replies,
     }
 
 
@@ -221,6 +354,36 @@ def main() -> int:
     if args.mode == "combat" and metrics["dice_terms"] < 3:
         warnings.append("мало механических маркеров боя (d20, КД, ХП, инициатива, спасбросок, урон).")
 
+    signals = metrics["emotion_body"] + metrics["emotion_subtext"]
+    if metrics["total_words"] >= 300 and signals < limits["min_emotion"]:
+        warnings.append(
+            f"мало эмоциональных сигналов (тело, действие, подтекст): {signals} "
+            f"(норма >= {limits['min_emotion']}). Добавь 2–3 конкретных реакции, умолчание или трещину."
+        )
+    if metrics["emotion_labels"] >= 2 and (
+        metrics["emotion_labels"] >= signals or metrics["emotion_labels"] >= 4
+    ):
+        examples = ", ".join(metrics["emotion_label_examples"][:3])
+        warnings.append(
+            f"эмоции названы ярлыками в авторской речи: {metrics['emotion_labels']} ({examples}) — "
+            "замени на тело, действие, речь или подтекст."
+        )
+    if metrics["emotion_cliches"] >= 2:
+        examples = ", ".join(metrics["emotion_cliche_examples"][:3])
+        warnings.append(
+            f"клише-реакции: {metrics['emotion_cliches']} ({examples}) — замени на телесный почерк этого человека."
+        )
+    if (
+        args.mode == "dialogue"
+        and metrics["reply_count"] >= 3
+        and metrics["total_words"] >= 300
+        and metrics["emotion_subtext"] == 0
+    ):
+        warnings.append(
+            "нет подтекста и умолчания: все реплики прямые и полные — добавь паузу, обрыв, "
+            "недоговорённость или ответ не на тот вопрос."
+        )
+
     print("# Проверка сцены")
     print(f"Файл: {path}")
     print(f"Режим: {args.mode}")
@@ -228,6 +391,13 @@ def main() -> int:
     print(f"Слов: {metrics['total_words']}")
     print(f"Реплик: {metrics['reply_count']} (коротких <12: {len(metrics['short'])}, длинных >25: {len(metrics['long'])}, средняя: {metrics['avg_reply']:.1f})")
     print(f"Доля диалога: {metrics['dialogue_share']:.0%}")
+    print(
+        f"Эмоциональный слой: сигналов {signals} "
+        f"(тело/действие {metrics['emotion_body']}, подтекст {metrics['emotion_subtext']}), "
+        f"ярлыков {metrics['emotion_labels']}, клише {metrics['emotion_cliches']}"
+    )
+    if metrics["emotion_label_examples"]:
+        print("Ярлыки: " + ", ".join(metrics["emotion_label_examples"]))
     print(f"Абзацев: {metrics['paragraphs']}; предложений: {metrics['sentences']}")
     if metrics["reply_count"]:
         print("Длины реплик: " + ", ".join(str(reply["words"]) for reply in metrics["replies"]))

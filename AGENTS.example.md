@@ -9,7 +9,7 @@
 - Если в сцене были соперник/сватовство, маска чувств, живой слой или новая среда — обновить `npc.py tempt/mask/growth/life`.
 - Развитие мира (стройки, дела, обучение героя, ученики, решения) — `py -3 .opencode/skills/dnd-master/scripts/world.py brief | show [id] | check`; треки только по решению игрока, авто по дням кампании, ворота — `resolve`, эффект — факт мира; не завязывать на сюжет и не менять `campaign.json`.
 - Перед актом/сезоном: библия сюжета по `templates/plot-bible.md` (включая арку героя и откровения с тремя следами); одну схему каркаса взять из `references/story-schemes.md`; жанр и его двигатель — `references/genre-atlas.md` (один основной жанр + 1–2 приправы); проверка — `py -3 .opencode/skills/dnd-master/scripts/plot_check.py --file "<путь>"`. Для тёмного тона или хоррора — согласие стола и `references/dark-fantasy.md`.
-- Ключевая сцена: заполнить `state/drafts/scene_card.md` (включая живой слой НПС), сохранить текст в `state/drafts/scene.md`, прогнать `py -3 state/scene_check.py --file state/drafts/scene.md --mode dialogue`.
+- Ключевая сцена: заполнить `state/drafts/scene_card.md` (включая эмоциональный подстрочник и живой слой НПС), сохранить текст в `state/drafts/scene.md`, прогнать `py -3 state/scene_check.py --file state/drafts/scene.md --mode dialogue`. Глубина и эмоции — `references/dialogue-depth.md`; ворота — `references/quality-gates.md`.
 - Проверка состояния: `py -3 .opencode/skills/dnd-master/scripts/npc.py lint`, `py -3 state/campaign.py validate` и `py -3 .opencode/skills/dnd-master/scripts/world.py check`.
 - Решения — за игроком: 2–4 варианта с ценой и «свой вариант»; футер — `Сроки` и `Деньги`.
 - Мастер не раскрывает игроку тайны из мастерских файлов; броски открытые, без подкруток.
