@@ -12,6 +12,8 @@
 
 **Главное правило:** чат — не канон. Канон — файлы. Если сессия длинная или контекст сжимается, сначала сохранить итоги в файлы, потом продолжать. Опираться на `show`/`pack`/досье, а не на «помню, вроде было».
 
+**Смежные навыки опциональны.** `second-brain` (`brain/brain.py`, плагин автожурнала), команды `/dnd-*`, `/brain*` и алиасы старых навыков подключаются по ссылкам и не копируются в `dnd-master`; проверка — `scripts/ecosystem.py handshake --root .` / `doctor`, протокол — `references/ecosystem.md`. Если `second-brain` нет, все шаги с `brain/` и `brain.py` пропускаются: состояние, `story.py`, `npc.py` и документы проекта остаются самодостаточными.
+
 ## 2. Что где хранится
 
 | Что | Источник истины | Кэш / представление |
@@ -25,8 +27,8 @@
 | Канон мира «Дома Эха» | `ХРОНИКА`, `КАЛЕНДАРЬ`, `ПЕРСОНАЖИ`, `ПАМЯТЬ ПЕРСОНАЖЕЙ`, `ДЕЛА И БИЗНЕС`, `ЖУРНАЛ ОПЫТА`, `ГАЙД МАСТЕРА`, `⛔ КОНТРОЛЬ` | `brain/areas/*.md` — ссылки и выводы |
 | Канон «Стеклянного трона» | `isekai/МИР`, `НПС — героини`, `НПС — двор и враги`, `ОТНОШЕНИЯ`, `КЛАСС`, `КАЛЕНДАРЬ И ДЕНЬГИ`, `СПОЙЛЕРЫ` | `brain/areas/isekai.md` |
 | Черновики сцен | `state/drafts/` / `isekai/state/drafts/` | не канон, пока факты не записаны в индекс/досье/главу |
-| Итоги сессий | `brain/sessions/YYYY-MM-DD.md` (≤80 строк) | `brain/sessions/auto/` — черновик, не источник истины |
-| Знания о проекте | `brain/STATE.md`, `brain/areas/`, `brain/DECISIONS.md` | `brain.py pack/search` |
+| Итоги сессий (если подключён `second-brain`) | `brain/sessions/YYYY-MM-DD.md` (≤80 строк) | `brain/sessions/auto/` — черновик плагина, не источник истины |
+| Знания о проекте (если подключён `second-brain`) | `brain/STATE.md`, `brain/areas/`, `brain/DECISIONS.md` | `brain.py pack/search` |
 
 Правило: **один факт — одно место.** Не дублировать большие тексты; в brain — ссылка + вывод + дата. Числа — только через `campaign.py`; не править `campaign.json`, `DASHBOARD.md`, `NPCS.md` вручную, если есть команда.
 
@@ -160,7 +162,7 @@
 2. **Сначала факт, потом вывод.** В индекс — короткий факт и ссылку на источник; в `brain/areas` — вывод и дату, не копию.
 3. **Перед рискованным изменением** состояния или досье — `npc.py snapshot <имя>`; откат — `restore`.
 4. **Не запускать `campaign.py` параллельно** — две записи в `campaign.json` дают гонку и портят файл. Только последовательно.
-5. **После записи — проверить:** `campaign.py validate`, `npc.py lint`, `brain.py lint`. Ошибки исправить.
+5. **После записи — проверить:** `campaign.py validate`, `npc.py lint`, `world.py check`; если подключён `second-brain` — ещё `brain.py lint`. Ошибки исправить.
 6. **При расхождении:** источники в порядке приоритета — сыгранная сцена/канон → `campaign.json`/досье → индекс/дашборд. Сверить, поправить трекер, устойчивый факт перенести в корневой документ.
 7. **Долгая сессия:** если контекст разрастается, сначала сохранить итоги (state, story, npc, `brain/sessions/`), затем продолжать; старые сцены читать только точечно.
 8. **Черновик сцены — не канон**, пока факты из него не записаны в индекс/досье/главу. Автожурнал `sessions/auto/` — черновик.
@@ -226,7 +228,7 @@ py -3 state/scene_check.py --file state/drafts/scene.md --mode combat
 py -3 state/scene_check.py --file state/drafts/scene.md --mode description
 ```
 
-**`brain/brain.py`**:
+**`brain/brain.py`** (только если `second-brain` подключён; иначе шаг пропускается):
 ```bash
 py -3 brain/brain.py brief
 py -3 brain/brain.py pack "задача"
@@ -234,7 +236,13 @@ py -3 brain/brain.py search "термин"
 py -3 brain/brain.py lint
 ```
 
-**Прочее:** `world.py` — развитие мира (стройки, обучение, ученики, решения; `references/world-development.md`); `state/troupe.py` — известность труппы; `state/bond.py` — отношения между НПС (bond ≥ 2 для трио); `npc.py` — `log/feel/att/mask/tempt/growth/front/…` (см. `references/characters-romance.md`).
+**`scripts/ecosystem.py`** (проверка и подключение смежных навыков; ничего не копирует):
+```bash
+py -3 .opencode/skills/dnd-master/scripts/ecosystem.py handshake --root .   # короткая инструкция для модели
+py -3 .opencode/skills/dnd-master/scripts/ecosystem.py doctor --root .      # полная диагностика
+```
+
+**Прочее:** `world.py` — развитие мира (стройки, обучение, ученики, решения; `references/world-development.md`); `state/troupe.py` — известность труппы; `state/bond.py` — отношения между НПС (bond ≥ 2 для трио); `npc.py` — `log/feel/att/mask/tempt/growth/front/…` (см. `references/characters-romance.md`). Смежные навыки и обвязка — `references/ecosystem.md`.
 
 ## 14. Скорость хода и экономия контекста
 
@@ -243,17 +251,17 @@ py -3 brain/brain.py lint
 - `scene_check.py` — один раз для полной/ключевой сцены и при признаках сухости, не для каждой короткой реплики.
 - `world.py brief` — только когда есть активные треки и день сдвинулся/таймскип/игрок вложился; если треков нет, вызов не нужен.
 - Не выводить сцену повторно, если она уже показана. Не пересказывать игроку служебные проверки.
-- `story.py pack --budget 2500`; `brain.py pack` — только если мало. Большие документы — `read` с `offset`/`limit` или `grep`.
+- `story.py pack --budget 2500`; `brain.py pack` — только если этого мало и `second-brain` подключён. Большие документы — `read` с `offset`/`limit` или `grep`.
 - В ответе игроку — сцена, варианты, футер. В рабочем ответе (сохранение, анализ) — только результат, изменённые файлы и следующий шаг.
-- Если задача — не игровой ход, а работа над проектом, соблюдать протокол второго мозга (`AGENTS.md`, `brain/playbooks/work.md`).
+- Если задача — не игровой ход, а работа над проектом: при подключённом `second-brain` — его протокол (`AGENTS.md`, `brain/playbooks/work.md`, `references/ecosystem.md`); без него — обычный анализ по файлам проекта без шагов `brain/`.
 
 ## 15. Конец сессии — сохранить всё
 
-1. Просмотреть `DASHBOARD.md` и `brain/sessions/auto/` за сегодня.
+1. Просмотреть `DASHBOARD.md`; если подключён `second-brain` — ещё `brain/sessions/auto/` за сегодня (черновик).
 2. Обновить `campaign.json` только реально изменившимся (день, события, золото, опыт, уровни, отношения/стадии, репутация, тик дел, глава, цель).
 3. `npc.py session end`, `log/feel/att/front tick/clock`, `lint` — для «Стеклянного трона».
 4. `campaign.py validate`; исправить ошибки.
 5. Устойчивые факты — в корневые документы («Дом Эха»): `ХРОНИКА`, `КАЛЕНДАРЬ`, `ДЕЛА И БИЗНЕС`, `ЖУРНАЛ ОПЫТА`, `ПЕРСОНАЖИ`, `ПАМЯТЬ ПЕРСОНАЖЕЙ`; для «Стеклянного трона» — в соответствующие `isekai/*.md` и `isekai/state/ЖУРНАЛ — Мидзуки.md` при необходимости.
-6. Дописать `brain/sessions/YYYY-MM-DD.md`: задача, сделано, найдено, решения, следующие шаги (≤80 строк).
-7. Обновить `brain/STATE.md` и релевантные `brain/areas/*.md`.
-8. `py -3 brain/brain.py lint`.
+6. **Если `second-brain` подключён:** дописать `brain/sessions/YYYY-MM-DD.md`: задача, сделано, найдено, решения, следующие шаги (≤80 строк).
+7. **Если `second-brain` подключён:** обновить `brain/STATE.md` и релевантные `brain/areas/*.md`.
+8. **Если `second-brain` подключён:** `py -3 brain/brain.py lint`.

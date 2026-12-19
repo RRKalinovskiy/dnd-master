@@ -2,6 +2,7 @@
 
 - Рабочий язык — русский.
 - Перед каждым ходом и перед сценой загружай навык `dnd-master` (`.opencode/skills/dnd-master/SKILL.md`).
+- Смежные навыки опциональны и не копируются в `dnd-master`: `py -3 .opencode/skills/dnd-master/scripts/ecosystem.py handshake --root .` (алиас `connect`; `doctor` — полная диагностика) находит `second-brain`, команды `/dnd-*` и `/brain*`, плагин автожурнала и алиасы. Если найден `second-brain` (`brain/brain.py`) — проектные/научные задачи и сохранение вести по его навыку; в игровом ходу контекст — `state/`/`story.py`, `brain.py pack` — только если мало; если `second-brain` нет — шаги с `brain/` пропускать. Подробности — `references/ecosystem.md`.
 - Состояние кампании: `state/campaign.json` (`DND_STATE`), досье НПС: `campaign/` (`CAMPAIGN_DIR`).
 - Перед сценой: `py -3 state/campaign.py show --brief` (полный `show` — на границе главы/сохранении); при необходимости `py -3 .opencode/skills/dnd-master/scripts/npc.py pack <id...> --scene "..."` — лучше одним вызовом оболочки через `;`.
 - После сцены: 1–3 короткие записи в досье/главу; числа — только через `campaign.py` (день, деньги, опыт, отношения, репутация, события).
