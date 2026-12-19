@@ -792,8 +792,9 @@ def validate_data(data: dict) -> tuple[list[str], list[str]]:
     elif not chapter.get("goal"):
         warnings.append("у текущей главы нет цели.")
 
+    active_businesses = [b for b in data.get("businesses", []) if b.get("active", True)]
     next_tick = cal.get("next_business_tick_day")
-    if isinstance(next_tick, int) and next_tick <= day:
+    if active_businesses and isinstance(next_tick, int) and next_tick <= day:
         warnings.append(f"пассивный тик дел просрочен: next_business_tick_day {next_tick}, день {day}.")
 
     combat = data.get("combat", {})
@@ -843,10 +844,12 @@ def is_absent(data: dict, day: int, explicit: bool = False) -> bool:
 def run_business_tick(data: dict, day: int, absent: bool = False, dry_run: bool = False) -> list[str]:
     lines: list[str] = []
     cal = data.setdefault("calendar", {})
+    active_businesses = [b for b in data.get("businesses", []) if b.get("active", True)]
+    if not active_businesses:
+        cal["next_business_tick_day"] = None
+        return ["Пассивный тик не нужен: активных дел нет."]
     tick_days: list[int] = []
-    for business in data.get("businesses", []):
-        if not business.get("active", True):
-            continue
+    for business in active_businesses:
         last = int(business.get("last_tick", day))
         periods = 0
         while last + 30 <= day:
@@ -1343,6 +1346,13 @@ def cmd_business_add(args: argparse.Namespace) -> None:
         "tick_log": [],
     }
     data.setdefault("businesses", []).append(business)
+    next_days = [
+        int(item.get("next_tick"))
+        for item in data["businesses"]
+        if item.get("active", True) and isinstance(item.get("next_tick"), int)
+    ]
+    if next_days:
+        data.setdefault("calendar", {})["next_business_tick_day"] = min(next_days)
     save(data)
     print(f"Добавлено дело: {business['name']} (прибыль {money(profit)} зм/мес, доля {int(args.share * 100)}%).")
 
