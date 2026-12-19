@@ -10,6 +10,7 @@
     py -3 state/scene_check.py --file state/drafts/scene.md
     py -3 state/scene_check.py --file scene.md --mode combat
     py -3 state/scene_check.py --file scene.md --mode description
+    py -3 state/scene_check.py --file state/drafts/move.md --mode short
 """
 
 from __future__ import annotations
@@ -180,6 +181,16 @@ MODES = {
         "min_share": 0.0,
         "min_emotion": 3,
     },
+    "short": {
+        "min_words": 60,
+        "max_words": 400,
+        "min_replies": 0,
+        "min_long": 0,
+        "max_short_share": 1.0,
+        "max_consecutive_short": 99,
+        "min_share": 0.0,
+        "min_emotion": 0,
+    },
 }
 
 
@@ -333,6 +344,11 @@ def main() -> int:
         failures.append(f"малая доля диалога: {metrics['dialogue_share']:.0%}, нужно >= {limits['min_share']:.0%}.")
     if metrics["banned"]:
         failures.append("служебные обмены: " + "; ".join(f"«{line}»" for line in metrics["banned"][:5]) + ".")
+    if "max_words" in limits and metrics["total_words"] > limits["max_words"]:
+        warnings.append(
+            f"длинновато для обычного хода: {metrics['total_words']} слов "
+            f"(норма <= {limits['max_words']}); сожми или подними вес сцены до важного бита/ключевой."
+        )
 
     short_share = (len(metrics["short"]) / metrics["reply_count"]) if metrics["reply_count"] else 0.0
     if short_share > limits["max_short_share"]:
@@ -358,6 +374,7 @@ def main() -> int:
 
     signals = metrics["emotion_body"] + metrics["emotion_subtext"]
     if metrics["total_words"] >= 300 and signals < limits["min_emotion"]:
+        # для mode=short min_emotion=0 — проверка не срабатывает
         warnings.append(
             f"мало эмоциональных сигналов (тело, действие, подтекст): {signals} "
             f"(норма >= {limits['min_emotion']}). Добавь 2–3 конкретных реакции, умолчание или трещину."
