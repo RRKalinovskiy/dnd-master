@@ -19,6 +19,7 @@
 | День, события, деньги, партия, дела, отношения, репутация, глава, цель, бой | `campaign.json` (Дом Эха — `state/`, Стеклянный трон — `isekai/state/`) через `campaign.py` | `DASHBOARD.md`, `NPCS.md` — только чтение, генерируются |
 | Живые досье НПС (голос, тяга, доверие, портрет, часы, обещания) | `isekai/campaign/npcs/*.json` через `npc.py` | `npc.py pack` |
 | Фронты | `isekai/campaign/fronts.json` | `npc.py front list` |
+| Развитие мира (стройки, обучение, ученики, решения) | `world.json` рядом с `campaign.json` (`state/world.json` у «Дома Эха») | `world.py brief` — автосинк по календарю; `show`/`check` по запросу |
 | Короткие факты, линии, сцены «Дома Эха» | `state/story_index.jsonl` (+ авто-записи из `campaign.json`) | `state/story.db` — кэш, пересобирается `story.py build` |
 | План главы и сюжет | `isekai/СЮЖЕТ — 12 глав.md`, `isekai/СЮЖЕТ — Глава N.md`, `campaign.json#story.chapter` | — |
 | Канон мира «Дома Эха» | `ХРОНИКА`, `КАЛЕНДАРЬ`, `ПЕРСОНАЖИ`, `ПАМЯТЬ ПЕРСОНАЖЕЙ`, `ДЕЛА И БИЗНЕС`, `ЖУРНАЛ ОПЫТА`, `ГАЙД МАСТЕРА`, `⛔ КОНТРОЛЬ` | `brain/areas/*.md` — ссылки и выводы |
@@ -44,6 +45,16 @@
 - `months_active += 1`; каждый 6-й месяц — уровень +1 (до 5) или крупное событие. Репутация дела — 1–10.
 - После тика обязателен отчёт в чате: сколько пришло, что изменилось, кто вырос.
 - Новое дело: `business add --name ... --turnover ... --expenses ... --share ... --manager ...`. Закрытое: `active: false`, не тикает.
+
+### 4.1. Развитие мира (`world.py`)
+
+- `world.json` рядом с `campaign.json`; инструмент — `scripts/world.py`; подробности и примеры — `references/world-development.md`.
+- Трек (`build`, `project`, `learn`, `student`) стартует **только по явному решению игрока**; мастер не заводит треки от имени НПС и не привязывает к ним сюжет.
+- `pace_days > 0` — авто по дням кампании: догоняется при вызове `brief/show/advance/...`, отдельный ежедневный тик не нужен. `pace_days = 0` — только вручную (`advance ... --reason`).
+- Ворота (`gate --at N`) останавливают рост; `resolve --choice` фиксирует выбор игрока, пишет решение и сбрасывает счёт дней. `advance` на воротах запрещён; больше 3 учеников у одного учителя — предупреждение.
+- `effect` — факт мира, не автоматический уровень/бонус. Золото, опыт, репутация и дела — только через `campaign.py`; `world.py` не меняет `campaign.json`. После завершения «дела» его можно оформить через `business add`.
+- `decide` — журнал решений игрока о мире (закон, союз, назначение, налог), не сюжетный флаг. `pause`/`resume`/`abandon` — нормальные исходы.
+- Проверка: `world.py check`.
 
 ## 5. Отношения
 
@@ -135,6 +146,7 @@
 | Каждая сцена | Время, золото, отношения, репутация, обещания; 1–3 записи в индекс/досье |
 | Каждый бой | Раунды, ХП, состояния, ресурсы, лут, опыт |
 | Каждый месяц | Тик дел и отчёт |
+| Стройки/обучение/ученики | При смене дня или таймскипе — `world.py brief`; при вложении/уроке/решении — `advance`/`resolve`/`decide`; не каждый ход |
 | Каждые 2–4 недели | Влияние среды: `growth tick --days N`; проверка колебания/маски по событиям |
 | По событиям | Живой слой: `life state/taste/tie/memory/rumor/...`; снимать отработавшее, менять `busy`/`where` |
 | Каждая глава | Цель игрока, глава, семена, последствия |
@@ -177,6 +189,21 @@ py -3 state/campaign.py goal --text "..." --confidence "гипотеза|под�
 py -3 state/campaign.py combat start --location "..."
 ```
 
+**`.../scripts/world.py`** (развитие мира; `DND_STATE` — как у кампании, `world.json` ложится рядом с `campaign.json`):
+```bash
+py -3 .opencode/skills/dnd-master/scripts/world.py brief        # коротко, автосинк по дню
+py -3 .opencode/skills/dnd-master/scripts/world.py show [--all]
+py -3 .opencode/skills/dnd-master/scripts/world.py project add forge --title "..." --segments 4 --pace-days 7 --effect "..."
+py -3 .opencode/skills/dnd-master/scripts/world.py training add smith --who "Тео" --skill "Кузнечное дело" --teacher "Брон"
+py -3 .opencode/skills/dnd-master/scripts/world.py student add marta --name "Марта" --skill "Кузнечное дело" --teacher "Брон"
+py -3 .opencode/skills/dnd-master/scripts/world.py advance <id> [n] --reason "..."
+py -3 .opencode/skills/dnd-master/scripts/world.py gate <id> --at 2 --text "..."
+py -3 .opencode/skills/dnd-master/scripts/world.py resolve <id> --choice "..." --effect "..."
+py -3 .opencode/skills/dnd-master/scripts/world.py decide --title "..." --choice "..." --effect "..." --cost "..."
+py -3 .opencode/skills/dnd-master/scripts/world.py pause|resume|abandon <id> --reason "..."
+py -3 .opencode/skills/dnd-master/scripts/world.py check
+```
+
 **`state/story.py`** (только «Дом Эха»; в «Стеклянном троне» не настроен):
 ```bash
 py -3 state/story.py pack "Селвин Мисо Тим" --budget 2500
@@ -202,13 +229,14 @@ py -3 brain/brain.py search "термин"
 py -3 brain/brain.py lint
 ```
 
-**Прочее:** `state/troupe.py` — известность труппы; `state/bond.py` — отношения между НПС (bond ≥ 2 для трио); `npc.py` — `log/feel/att/mask/tempt/growth/front/…` (см. `references/characters-romance.md`).
+**Прочее:** `world.py` — развитие мира (стройки, обучение, ученики, решения; `references/world-development.md`); `state/troupe.py` — известность труппы; `state/bond.py` — отношения между НПС (bond ≥ 2 для трио); `npc.py` — `log/feel/att/mask/tempt/growth/front/…` (см. `references/characters-romance.md`).
 
 ## 14. Скорость хода и экономия контекста
 
 - **Обычный ход — 2 вызова:** одним вызовом `campaign.py show --brief` + `npc.py pack` на присутствующих (или `story.py pack --budget 2500`); при необходимости — один точечный `read`/`grep`. Полный `show` — только на границе главы/сохранении. Не перечитывать журнал, календарь и досье целиком.
 - Перед обычным ходом не нужно открывать все reference-файлы: ядро `SKILL.md` содержит обязательные правила; reference открывается по маршрутизатору (1–2 максимум).
 - `scene_check.py` — один раз для полной/ключевой сцены и при признаках сухости, не для каждой короткой реплики.
+- `world.py brief` — только когда есть активные треки и день сдвинулся/таймскип/игрок вложился; если треков нет, вызов не нужен.
 - Не выводить сцену повторно, если она уже показана. Не пересказывать игроку служебные проверки.
 - `story.py pack --budget 2500`; `brain.py pack` — только если мало. Большие документы — `read` с `offset`/`limit` или `grep`.
 - В ответе игроку — сцена, варианты, футер. В рабочем ответе (сохранение, анализ) — только результат, изменённые файлы и следующий шаг.
