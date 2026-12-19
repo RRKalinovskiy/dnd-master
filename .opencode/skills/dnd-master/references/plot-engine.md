@@ -2,7 +2,7 @@
 
 Как строить историю, которая движется сама, удивляет честно и не превращается в «вечно бегаем за закрытыми дверями».
 
-Для акта/сезона, развилок, сложных поворотов и романтических веток — `references/screenwriting.md` и `templates/plot-bible.md`; схемы каркаса, разборы сценариев и манги — `references/story-schemes.md` и `references/manga-plotting.md`; драма, переживания, время и парадоксы — `references/drama-and-time.md`; здесь — глава, сцена, ритм и фронты.
+Для акта/сезона, развилок, сложных поворотов и романтических веток — `references/screenwriting.md` и `templates/plot-bible.md`; схемы каркаса, разборы сценариев и манги — `references/story-schemes.md` и `references/manga-plotting.md`; драма, переживания, время и парадоксы — `references/drama-and-time.md`; тёмное фэнтези и тьма по согласию — `references/dark-fantasy.md`; здесь — глава, сцена, ритм и фронты.
 
 ## 1. Три слоя сюжета
 
