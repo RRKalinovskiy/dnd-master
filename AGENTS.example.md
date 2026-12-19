@@ -6,7 +6,7 @@
 - Перед сценой: `py -3 state/campaign.py show --brief` (полный `show` — на границе главы/сохранении); при необходимости `py -3 .opencode/skills/dnd-master/scripts/npc.py pack <id...> --scene "..."` — лучше одним вызовом оболочки через `;`.
 - После сцены: 1–3 короткие записи в досье/главу; числа — только через `campaign.py` (день, деньги, опыт, отношения, репутация, события).
 - Если в сцене были соперник/сватовство, маска чувств, живой слой или новая среда — обновить `npc.py tempt/mask/growth/life`.
-- Перед актом/сезоном: библия сюжета по `templates/plot-bible.md` (включая арку героя и откровения с тремя следами); проверка — `py -3 .opencode/skills/dnd-master/scripts/plot_check.py --file "<путь>"`.
+- Перед актом/сезоном: библия сюжета по `templates/plot-bible.md` (включая арку героя и откровения с тремя следами); одну схему каркаса взять из `references/story-schemes.md`; проверка — `py -3 .opencode/skills/dnd-master/scripts/plot_check.py --file "<путь>"`.
 - Ключевая сцена: заполнить `state/drafts/scene_card.md` (включая живой слой НПС), сохранить текст в `state/drafts/scene.md`, прогнать `py -3 state/scene_check.py --file state/drafts/scene.md --mode dialogue`.
 - Проверка состояния: `py -3 .opencode/skills/dnd-master/scripts/npc.py lint` и `py -3 state/campaign.py validate`.
 - Решения — за игроком: 2–4 варианта с ценой и «свой вариант»; футер — `Сроки` и `Деньги`.
