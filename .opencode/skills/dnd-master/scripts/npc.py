@@ -291,8 +291,6 @@ def render_pack(npc, party, gm=False):
             out.append("  критерии: " + "; ".join(ro["criteria"]))
         if ro.get("will_not_forgive"):
             out.append("  не простит: " + "; ".join(ro["will_not_forgive"]))
-        for p in ro.get("portrait") or []:
-            out.append(f"  портрет: «{p['claim']}» — {p['state']}")
         for p in ro.get("promises") or []:
             if p.get("status") != "выполнено":
                 out.append(f"  обещание: «{p['text']}» — {p['status']} (s{p.get('s', '?')})")
@@ -324,6 +322,14 @@ def render_pack(npc, party, gm=False):
         if ro.get("cost"):
             last = ro["cost"][-1]
             out.append(f"  цена: {last['text']} (s{last.get('s', '?')})")
+
+    portraits = list(npc.get("portrait") or [])
+    if ro:
+        for p in ro.get("portrait") or []:
+            if p not in portraits:
+                portraits.append(p)
+    for p in portraits:
+        out.append(f"  портрет: «{p['claim']}» — {p['state']}")
 
     for g in npc.get("growth") or []:
         line = (
@@ -942,8 +948,7 @@ def cmd_portrait(args):
     r = root()
     camp = load_campaign(r)
     npc = load_npc(r, args.id)
-    ro = npc.setdefault("romance", {"stage": "интерес", "pull": 0, "trust": 0})
-    claims = ro.setdefault("portrait", [])
+    claims = npc.setdefault("portrait", [])
     for p in claims:
         if p.get("claim", "").lower() == args.claim.lower():
             p["state"] = args.state
@@ -1031,6 +1036,7 @@ def blank_npc(nid, name, tier="C", kind="npc"):
         "knows": [],
         "not_knows": [],
         "attitude": {},
+        "portrait": [],
         "episodes": [],
         "growth": [],
         "life": {},
@@ -1252,9 +1258,8 @@ def apply_block(r, camp, block):
         elif key == "portrait":
             if "=" in val:
                 claim, state = val.split("=", 1)
-                ro = npc.setdefault("romance", {"stage": "интерес", "pull": 0, "trust": 0})
                 claim, state = claim.strip(), state.strip()
-                claims = ro.setdefault("portrait", [])
+                claims = npc.setdefault("portrait", [])
                 entry = {"claim": claim, "state": state}
                 if state == "доказано":
                     entry["s"] = session
@@ -1418,6 +1423,13 @@ def cmd_lint(args):
                     bad(f"соблазн: колебание {val} вне 0..{mx}")
                 elif val >= mx:
                     bad(f"колебание полно ({val}/{mx}) — разыграй сцену выбора: любовь / долг / отсрочка")
+
+        for p in n.get("portrait") or []:
+            if not isinstance(p, dict) or not p.get("claim"):
+                bad("портрет без claim")
+                continue
+            if p.get("state") == "доказано" and not p.get("s"):
+                bad(f"портрет «{p['claim']}» доказан без события")
 
         seen_growth = set()
         for g in n.get("growth") or []:

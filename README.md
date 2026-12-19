@@ -23,6 +23,7 @@ state/
   campaign.py                  — календарь, события, деньги, опыт/уровни, НПС,
                                  репутация, дела, главы, бой
   scene_check.py               — диагностика сцены (диалог, бой, описание)
+  story.py                     — локальный сюжетный индекс (SQLite FTS5): add/close/search/pack/threads
 campaign/
   campaign.json                — минимальный шаблон для npc.py
   npcs/                        — сюда лягут досье НПС
@@ -61,7 +62,7 @@ py -3 .opencode/skills/dnd-master/scripts/npc.py list
 ## Как это работает
 
 - **Навык** лежит в `.opencode/skills/dnd-master/`; OpenCode подхватывает его по `SKILL.md`.
-- **Состояние кампании** — `state/campaign.json` (или файл из переменной `DND_STATE`). Скрипт `campaign.py` пишет `DASHBOARD.md` и `NPCS.md` рядом с ним.
+- **Состояние кампании** — `state/campaign.json` (или файл из переменной `DND_STATE`). Скрипт `campaign.py` пишет `DASHBOARD.md` и `NPCS.md` рядом с ним. Название и сезон задаются `init --campaign/--season` или `meta set`; `show --brief` печатает их в шапке и сам выводит строку «Развитие», если рядом есть `world.json`.
 - **Скорость хода.** Для обычного хода — `py -3 state/campaign.py show --brief` (кратко: день, события, деньги, партия, отношения, фронты, глава, 2 последних бита — примерно втрое меньше контекста, чем полный `show`, и без перезаписи `DASHBOARD.md`). Полный `show` — на границе главы, сохранении и разборе итогов. `npc.py pack` запрашивайте только на участников сцены, а дашборд и досье — одним вызовом оболочки через `;`.
 - **Досье НПС** — в `campaign/` (или папке из `CAMPAIGN_DIR`): `campaign/campaign.json` + `npcs/<id>.json`. `npc.py` сам находит папку `campaign/` от текущего каталога вверх.
 - **Проверка сцен** — для ключевых сцен:
@@ -72,7 +73,7 @@ py -3 state/scene_check.py --file state/drafts/scene.md --mode dialogue
 ```
 
 - **Планирование акта/сезона** — библия сюжета по `templates/plot-bible.md` (паспорт, схема, слои, каркас, развилки, повороты, посевы, арка героя, откровения и улики с тремя следами, романтика, условия финалов) и проверка `scripts/plot_check.py`; ремесло — `references/screenwriting.md`; схемы каркаса и разборы сценариев — `references/story-schemes.md`; тёмное фэнтези — `references/dark-fantasy.md`; жанровые двигатели и атлас жанров — `references/genre-atlas.md`.
-- **Развитие мира** — `scripts/world.py` (состояние `world.json` рядом с `campaign.json`): стройки/дела, обучение героя, ученики, решения и ворота-выборы. Треки стартуют только по решению игрока, авто-идут по дням кампании (догоняются при `brief`/`show`), на воротах ждут `resolve`, эффект — факт мира, а не автоматический бонус; `campaign.json` не меняют. Команды: `py -3 .opencode/skills/dnd-master/scripts/world.py brief | show | check`; подробности и аниме-примеры — `references/world-development.md`.
+- **Развитие мира** — `scripts/world.py` (состояние `world.json` рядом с `campaign.json`): стройки/дела, обучение героя, ученики, решения и ворота-выборы. Треки стартуют только по решению игрока, авто-идут по дням кампании (догоняются при `brief`/`show`), на воротах ждут `resolve`, эффект — факт мира, а не автоматический бонус; `campaign.json` не меняют. `world.py show <id>` показывает карточку трека с журналом; `--npc <id>` у обучения/ученика дописывает этапы в досье НПС; строка «Развитие» уже приходит в `campaign.py show --brief`. Команды: `py -3 .opencode/skills/dnd-master/scripts/world.py brief | show [id] | check`; подробности и аниме-примеры — `references/world-development.md`.
 
 - **Несколько кампаний.** Для каждой задавайте свои переменные:
 

@@ -140,6 +140,48 @@ def find_track(state: dict, track_id: str) -> dict:
     die(f"нет трека «{track_id}». Есть: {ids}")
 
 
+def campaign_dir() -> Path | None:
+    env = os.environ.get("CAMPAIGN_DIR")
+    if env:
+        path = Path(env).expanduser().resolve()
+        return path if (path / "campaign.json").exists() else None
+    env_state = os.environ.get("DND_STATE")
+    camp_json = Path(env_state).expanduser().resolve() if env_state else (Path.cwd() / "state" / "campaign.json").resolve()
+    for candidate in (camp_json.parent.parent / "campaign", camp_json.parent / "campaign", Path.cwd() / "campaign"):
+        if (candidate / "campaign.json").exists():
+            return candidate
+    return None
+
+
+def npc_dossier(npc_id: str) -> Path | None:
+    if not npc_id:
+        return None
+    folder = campaign_dir()
+    if folder is None:
+        return None
+    path = folder / "npcs" / f"{npc_id}.json"
+    return path if path.exists() else None
+
+
+def npc_log(npc_id: str, day: int, text: str) -> bool:
+    """Мягко пишет эпизод в досье НПС, если трек привязан к --npc."""
+    path = npc_dossier(npc_id)
+    if path is None:
+        return False
+    try:
+        npc = json.loads(path.read_text(encoding="utf-8-sig"))
+        folder = path.parent.parent
+        session = 0
+        camp = folder / "campaign.json"
+        if camp.exists():
+            session = int(json.loads(camp.read_text(encoding="utf-8-sig")).get("session", 0) or 0)
+        npc.setdefault("episodes", []).append({"s": session, "text": text})
+        path.write_text(json.dumps(npc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        return True
+    except (OSError, json.JSONDecodeError, TypeError, ValueError):
+        return False
+
+
 def add_log(track: dict, day: int, delta: int, source: str, note: str = "") -> None:
     logs = track.setdefault("logs", [])
     logs.append({"day": day, "delta": delta, "source": source, "note": note})
@@ -196,11 +238,19 @@ def sync_state(state: dict, day: int) -> tuple[list[str], bool]:
         gate = reached_gate(track)
         if gate:
             track["status"] = "gated"
+            npc_log(
+                track.get("npc_id", ""), day,
+                f"Трек «{track.get('title', '?')}»: достигнуты ворота {gate['at']}/{target} — «{gate['text']}»",
+            )
             events.append(
                 f"«{track.get('title', '?')}»: достигнуты ворота {gate['at']}/{target} — «{gate['text']}»"
             )
         elif track["value"] >= target:
             finish_track(track, day)
+            npc_log(
+                track.get("npc_id", ""), day,
+                f"Трек «{track.get('title', '?')}» завершён: {track.get('effect') or '—'}",
+            )
             events.append(f"«{track.get('title', '?')}»: готово — {track.get('effect') or '—'}")
     if meta.get("last_sync_day") != day:
         meta["last_sync_day"] = day
@@ -228,6 +278,7 @@ def new_track(
     needs: str = "",
     source: str = "",
     tags: str = "",
+    npc_id: str = "",
 ) -> dict:
     return {
         "id": track_id,
@@ -250,6 +301,7 @@ def new_track(
         "needs": needs,
         "source": source,
         "tags": tags,
+        "npc_id": npc_id,
         "created_day": day,
         "started_day": day,
         "last_tick_day": day,
@@ -352,11 +404,13 @@ def command_training_add(args: argparse.Namespace) -> None:
     check_new_id(state, args.id)
     target = parse_segments(args.segments)
     pace = parse_pace(args.pace_days)
+    if args.npc and npc_dossier(args.npc) is None:
+        die(f"нет досье НПС «{args.npc}» (нужен campaign/npcs/{args.npc}.json и CAMPAIGN_DIR или campaign рядом с state).")
     title = args.title or f"{args.who}: {args.skill}"
     track = new_track(
         args.id, "learn", title, target, pace, day,
         learner=args.who, teacher=args.teacher, skill=args.skill,
-        effect=args.effect, source=args.source, tags=args.tags,
+        effect=args.effect, source=args.source, tags=args.tags, npc_id=args.npc,
     )
     state["tracks"].append(track)
     save_state(path, state, name)
@@ -372,12 +426,14 @@ def command_student_add(args: argparse.Namespace) -> None:
     pace = parse_pace(args.pace_days)
     if not 1 <= args.talent <= 3:
         die("--talent должно быть 1..3")
+    if args.npc and npc_dossier(args.npc) is None:
+        die(f"нет досье НПС «{args.npc}» (нужен campaign/npcs/{args.npc}.json и CAMPAIGN_DIR или campaign рядом с state).")
     title = args.title or f"{args.name}: {args.skill}"
     track = new_track(
         args.id, "student", title, target, pace, day,
         learner=args.name, teacher=args.teacher, skill=args.skill,
         talent=args.talent, motive=args.motive, effect=args.effect,
-        source=args.source, tags=args.tags,
+        source=args.source, tags=args.tags, npc_id=args.npc,
     )
     state["tracks"].append(track)
     save_state(path, state, name)
@@ -417,9 +473,17 @@ def command_advance(args: argparse.Namespace) -> None:
     gate = reached_gate(track)
     if gate:
         track["status"] = "gated"
+        npc_log(
+            track.get("npc_id", ""), day,
+            f"Трек «{track['title']}»: достигнуты ворота {gate['at']}/{target} — «{gate['text']}»",
+        )
         print(f"⚠ Достигнуты ворота {gate['at']}/{target} — «{gate['text']}». Нужно решение игрока (resolve).")
     elif new_value >= target:
         finish_track(track, day)
+        npc_log(
+            track.get("npc_id", ""), day,
+            f"Трек «{track['title']}» завершён: {track.get('effect') or '—'}",
+        )
     save_state(path, state, name)
     if track.get("status") == "done":
         print(f"Готово: «{track['title']}» — {track.get('effect') or '—'}")
@@ -461,6 +525,10 @@ def command_resolve(args: argparse.Namespace) -> None:
     gate["choice"] = args.choice
     gate["day"] = day
     add_log(track, day, 0, "gate", f"ворота {gate['at']}/{target}: {args.choice}")
+    npc_log(
+        track.get("npc_id", ""), day,
+        f"Трек «{track['title']}»: ворота {gate['at']}/{target} — «{args.choice}»",
+    )
     decision = append_decision(
         state, day, f"Ворота: {track['title']}", args.choice,
         effect=args.effect, reason=args.reason, track=track["id"], tags="ворота",
@@ -470,6 +538,10 @@ def command_resolve(args: argparse.Namespace) -> None:
         track["status"] = "gated"
     elif int(track["value"]) >= target:
         finish_track(track, day)
+        npc_log(
+            track.get("npc_id", ""), day,
+            f"Трек «{track['title']}» завершён: {track.get('effect') or '—'}",
+        )
     else:
         track["status"] = "active"
     save_state(path, state, name)
@@ -615,6 +687,39 @@ def render_brief(state: dict, day: int, name: str) -> str:
     return "\n".join(lines)
 
 
+def render_brief_line(state: dict) -> str | None:
+    """Одна строка для campaign.py show --brief: счётчики и первые достигнутые ворота."""
+    tracks = state.get("tracks", [])
+    decisions = state.get("decisions", [])
+    if not tracks and not decisions:
+        return None
+    active = [t for t in tracks if t.get("status") == "active"]
+    gated = [t for t in tracks if t.get("status") == "gated"]
+    paused = [t for t in tracks if t.get("status") == "paused"]
+    done = [t for t in tracks if t.get("status") == "done"]
+    counts = {
+        "стройки/дела": len([t for t in active if t.get("kind") in ("build", "project")]),
+        "обучение": len([t for t in active if t.get("kind") == "learn"]),
+        "ученики": len([t for t in active if t.get("kind") == "student"]),
+    }
+    count_text = ", ".join(f"{k} {v}" for k, v in counts.items() if v)
+    text = f"в работе {len(active)}"
+    if count_text:
+        text += f" ({count_text})"
+    text += f" · ждут решения {len(gated)}"
+    if paused:
+        text += f" · на паузе {len(paused)}"
+    text += f" · готово {len(done)}"
+    if gated:
+        first = sorted(gated, key=lambda t: (t.get("created_day", 0), t.get("id", "")))[0]
+        gate = reached_gate(first)
+        if gate:
+            text += f" — ⚠ «{first.get('title', '?')}» {first.get('value', 0)}/{first.get('target', 0)}: «{gate.get('text', '')}»"
+            if len(gated) > 1:
+                text += f" (+ещё {len(gated) - 1})"
+    return text
+
+
 def render_show(state: dict, day: int, name: str, show_all: bool = False) -> str:
     tracks = state.get("tracks", [])
     decisions = state.get("decisions", [])
@@ -752,6 +857,8 @@ def render_track_show(track: dict) -> list[str]:
             details.append(f"мотив: {track['motive']}")
     if details:
         out.append("  " + " · ".join(details))
+    if track.get("npc_id"):
+        out.append(f"  досье НПС: {track['npc_id']}")
     if track.get("effect"):
         out.append(f"  эффект: {track['effect']}")
     if track.get("cost"):
@@ -770,6 +877,49 @@ def render_track_show(track: dict) -> list[str]:
     return out
 
 
+def render_track_detail(state: dict, track: dict) -> str:
+    lines = [
+        f"# Трек: {track.get('title', '?')}",
+        f"id: {track.get('id', '?')} · {KINDS.get(track.get('kind'), '?')} · {STATUS_LABELS.get(track.get('status'), track.get('status'))}",
+        "",
+    ]
+    lines.extend(line[2:] if line.startswith("- ") else line for line in render_track_show(track))
+    gates = sorted(track.get("gates", []), key=lambda g: int(g.get("at", 0)))
+    if gates:
+        lines.extend(["", "## Ворота"])
+        for gate in gates:
+            at = gate.get("at")
+            line = f"- {at}/{track.get('target')} — «{gate.get('text', '')}»"
+            if gate.get("done"):
+                line += f" · решено: «{gate.get('choice', '—')}» (день {gate.get('day', '—')})"
+            elif int(at or 0) <= int(track.get("value", 0)):
+                line += " · ждёт решения"
+            else:
+                line += " · впереди"
+            lines.append(line)
+    lines.extend(["", "## Журнал"])
+    logs = track.get("logs", [])
+    if not logs:
+        lines.append("—")
+    else:
+        for entry in logs:
+            delta = int(entry.get("delta", 0) or 0)
+            sign = f"+{delta}" if delta > 0 else str(delta)
+            line = f"- день {entry.get('day', '—')}: {sign} · {entry.get('source', '—')}"
+            if entry.get("note"):
+                line += f" — {entry['note']}"
+            lines.append(line)
+    decisions = [d for d in state.get("decisions", []) if d.get("track") == track.get("id")]
+    if decisions:
+        lines.extend(["", "## Решения"])
+        for decision in decisions:
+            line = f"- {decision.get('id', '?')} · день {decision.get('day', '?')}: «{decision.get('choice', '?')}»"
+            if decision.get("effect"):
+                line += f"; эффект: {decision['effect']}"
+            lines.append(line)
+    return "\n".join(lines)
+
+
 def read_command(show_all: bool = False, brief: bool = False) -> None:
     day, name, path = campaign_context()
     state, existed = load_state(path, day)
@@ -783,7 +933,17 @@ def read_command(show_all: bool = False, brief: bool = False) -> None:
 
 
 def command_show(args: argparse.Namespace) -> None:
-    read_command(show_all=args.all, brief=False)
+    track_id = getattr(args, "id", None)
+    if not track_id:
+        read_command(show_all=args.all, brief=False)
+        return
+    day, name, path = campaign_context()
+    state, existed = load_state(path, day)
+    _, mutated = sync_state(state, day)
+    if existed and mutated:
+        save_state(path, state, name)
+    track = find_track(state, track_id)
+    print(render_track_detail(state, track))
 
 
 def command_brief(_: argparse.Namespace) -> None:
@@ -846,6 +1006,8 @@ def validate_state(state: object) -> list[str]:
         pace = track.get("pace_days")
         if not isinstance(pace, int) or pace < 0:
             problems.append(f"{label}: pace_days должен быть >= 0")
+        if "npc_id" in track and not isinstance(track.get("npc_id"), str):
+            problems.append(f"{label}: npc_id должен быть строкой")
         if not isinstance(track.get("last_tick_day"), int):
             problems.append(f"{label}: last_tick_day должен быть целым")
 
@@ -945,7 +1107,8 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("brief", help="Короткая сводка для хода (автосинк по дню кампании).")
     p.set_defaults(func=command_brief)
 
-    p = sub.add_parser("show", help="Полная сводка развития.")
+    p = sub.add_parser("show", help="Полная сводка развития; show <id> — карточка трека с журналом.")
+    p.add_argument("id", nargs="?", default=None, help="ID трека для подробной карточки.")
     p.add_argument("--all", action="store_true", help="Показать все завершённые треки и решения.")
     p.set_defaults(func=command_show)
 
@@ -984,6 +1147,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_add.add_argument("--effect", default="")
     p_add.add_argument("--source", default="")
     p_add.add_argument("--tags", default="")
+    p_add.add_argument("--npc", default="", help="ID досье НПС в campaign/npcs для авто-лога этапов.")
     p_add.set_defaults(func=command_training_add)
 
     p = sub.add_parser("student", help="Ученик/подмастерье.")
@@ -1002,6 +1166,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_add.add_argument("--effect", default="")
     p_add.add_argument("--source", default="")
     p_add.add_argument("--tags", default="")
+    p_add.add_argument("--npc", default="", help="ID досье ученика в campaign/npcs для авто-лога этапов.")
     p_add.set_defaults(func=command_student_add)
 
     p = sub.add_parser("advance", help="Продвинуть трек вручную (сцена, практика, вложение).")

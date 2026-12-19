@@ -52,9 +52,11 @@
 - Трек (`build`, `project`, `learn`, `student`) стартует **только по явному решению игрока**; мастер не заводит треки от имени НПС и не привязывает к ним сюжет.
 - `pace_days > 0` — авто по дням кампании: догоняется при вызове `brief/show/advance/...`, отдельный ежедневный тик не нужен. `pace_days = 0` — только вручную (`advance ... --reason`).
 - Ворота (`gate --at N`) останавливают рост; `resolve --choice` фиксирует выбор игрока, пишет решение и сбрасывает счёт дней. `advance` на воротах запрещён; больше 3 учеников у одного учителя — предупреждение.
+- `show <id>` — карточка трека с воротами, журналом шагов и решениями; `show --all` — все завершённые треки и решения.
+- `training add`/`student add --npc <id>` — привязать трек к досье в `campaign/npcs/<id>.json`: на воротах, решении и завершении `world.py` мягко допишет эпизод в досье (нужен `CAMPAIGN_DIR` или `campaign/` рядом с `state/`).
 - `effect` — факт мира, не автоматический уровень/бонус. Золото, опыт, репутация и дела — только через `campaign.py`; `world.py` не меняет `campaign.json`. После завершения «дела» его можно оформить через `business add`.
 - `decide` — журнал решений игрока о мире (закон, союз, назначение, налог), не сюжетный флаг. `pause`/`resume`/`abandon` — нормальные исходы.
-- Проверка: `world.py check`.
+- Проверка: `world.py check`. `campaign.py show --brief` сам показывает строку «Развитие: …» (и подтягивает `world.json` по дню), если `world.json` есть рядом с `campaign.json`.
 
 ## 5. Отношения
 
@@ -167,9 +169,11 @@
 
 **`state/campaign.py`** (для «Стеклянного трона» — с `DND_STATE`):
 ```bash
-py -3 state/campaign.py show --brief   # обычный ход: кратко, без перезаписи дашборда
+py -3 state/campaign.py show --brief   # обычный ход: кратко, без перезаписи дашборда; строка «Развитие» из world.json
 py -3 state/campaign.py show           # полный дашборд + DASHBOARD.md (граница главы, сохранение)
 py -3 state/campaign.py validate
+py -3 state/campaign.py init --campaign "Название" --season "Сезон"
+py -3 state/campaign.py meta set --campaign "Название" --season "Сезон"
 py -3 state/campaign.py world show
 py -3 state/campaign.py day 237
 py -3 state/campaign.py event list
@@ -192,10 +196,10 @@ py -3 state/campaign.py combat start --location "..."
 **`.../scripts/world.py`** (развитие мира; `DND_STATE` — как у кампании, `world.json` ложится рядом с `campaign.json`):
 ```bash
 py -3 .opencode/skills/dnd-master/scripts/world.py brief        # коротко, автосинк по дню
-py -3 .opencode/skills/dnd-master/scripts/world.py show [--all]
+py -3 .opencode/skills/dnd-master/scripts/world.py show [id] [--all]
 py -3 .opencode/skills/dnd-master/scripts/world.py project add forge --title "..." --segments 4 --pace-days 7 --effect "..."
-py -3 .opencode/skills/dnd-master/scripts/world.py training add smith --who "Тео" --skill "Кузнечное дело" --teacher "Брон"
-py -3 .opencode/skills/dnd-master/scripts/world.py student add marta --name "Марта" --skill "Кузнечное дело" --teacher "Брон"
+py -3 .opencode/skills/dnd-master/scripts/world.py training add smith --who "Тео" --skill "Кузнечное дело" --teacher "Брон" [--npc id]
+py -3 .opencode/skills/dnd-master/scripts/world.py student add marta --name "Марта" --skill "Кузнечное дело" --teacher "Брон" [--npc id]
 py -3 .opencode/skills/dnd-master/scripts/world.py advance <id> [n] --reason "..."
 py -3 .opencode/skills/dnd-master/scripts/world.py gate <id> --at 2 --text "..."
 py -3 .opencode/skills/dnd-master/scripts/world.py resolve <id> --choice "..." --effect "..."
@@ -209,10 +213,11 @@ py -3 .opencode/skills/dnd-master/scripts/world.py check
 py -3 state/story.py pack "Селвин Мисо Тим" --budget 2500
 py -3 state/story.py search "термин"
 py -3 state/story.py add --day 333 --type fact --title "..." --summary "..." --tags "..." --source "..." --status done
+py -3 state/story.py close "Кто испортил масло?"
 py -3 state/story.py threads
 py -3 state/story.py build
 ```
-Типы записей: `fact`, `thread`, `scene`, `decision`, `event`, `npc`, `pc`. Метрика: `story pack` ~3,4 тыс. символов; `brain pack` ~12 тыс. — предпочитать `story pack`.
+Типы записей: `fact`, `thread`, `scene`, `decision`, `event`, `npc`, `pc`. `add` дописывает запись в JSONL и инкрементально обновляет FTS (полная пересборка — только `build` или первый запуск/старая схема); `close` закрывает ручную линию/запись по `uid` или названию. Метрика до оптимизации: `story pack` ~3,4 тыс. символов; `brain pack` ~12 тыс. — предпочитать `story pack`.
 
 **`state/scene_check.py`**:
 ```bash

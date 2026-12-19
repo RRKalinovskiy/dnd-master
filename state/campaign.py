@@ -22,6 +22,7 @@
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
 import re
@@ -405,14 +406,45 @@ def default_state() -> dict:
 def cmd_init(args: argparse.Namespace) -> None:
     if DATA.exists():
         data = load()
-        write_dashboard(data)
-        print(f"Состояние уже есть: {DATA}")
+        updated = False
+        if getattr(args, "campaign", None):
+            data.setdefault("meta", {})["campaign"] = args.campaign
+            updated = True
+        if getattr(args, "season", None):
+            data.setdefault("calendar", {})["season"] = args.season
+            updated = True
+        if updated:
+            save(data)
+            print(f"Состояние уже есть, название/сезон обновлены: {DATA}")
+        else:
+            write_dashboard(data)
+            print(f"Состояние уже есть: {DATA}")
         print(f"Дашборд: {DASH}")
         return
     data = default_state()
+    if getattr(args, "campaign", None):
+        data["meta"]["campaign"] = args.campaign
+    if getattr(args, "season", None):
+        data["calendar"]["season"] = args.season
     save(data)
     print(f"Создано пустое состояние: {DATA}")
     print("Заполни мир, партию и первую главу; затем запусти: py -3 state/campaign.py show")
+
+
+def cmd_meta_set(args: argparse.Namespace) -> None:
+    if args.campaign is None and args.season is None:
+        die("укажи --campaign и/или --season.")
+    data = load()
+    if args.campaign is not None:
+        if not args.campaign.strip():
+            die("--campaign не должен быть пустым.")
+        data.setdefault("meta", {})["campaign"] = args.campaign.strip()
+    if args.season is not None:
+        data.setdefault("calendar", {})["season"] = args.season.strip()
+    save(data)
+    meta = data.get("meta", {})
+    season = data.get("calendar", {}).get("season", "")
+    print(f"Кампания: {meta.get('campaign', '—')} · сезон: {season or '—'}")
 
 
 def _brief(text: object, limit: int = 480) -> str:
@@ -447,15 +479,182 @@ def _load_brief_fronts() -> list[dict]:
     return []
 
 
+def _world_script_path() -> Path | None:
+    env_path = os.environ.get("DND_WORLD_SCRIPT")
+    here = Path(__file__).resolve()
+    candidates: list[Path] = []
+    if env_path:
+        candidates.append(Path(env_path).expanduser())
+    candidates.extend([
+        here.parent / "world.py",
+        here.parent.parent / ".opencode" / "skills" / "dnd-master" / "scripts" / "world.py",
+        Path.cwd() / ".opencode" / "skills" / "dnd-master" / "scripts" / "world.py",
+    ])
+    for candidate in candidates:
+        try:
+            resolved = candidate.resolve()
+        except OSError:
+            continue
+        if resolved.exists():
+            return resolved
+    return None
+
+
+def _load_world_module():
+    path = _world_script_path()
+    if path is None:
+        return None
+    try:
+        spec = importlib.util.spec_from_file_location("dnd_master_world_runtime", str(path))
+        if spec is None or spec.loader is None:
+            return None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+    except Exception:
+        return None
+
+
+def _world_fallback_line(state: object) -> str | None:
+    if not isinstance(state, dict):
+        return None
+    tracks = state.get("tracks") or []
+    decisions = state.get("decisions") or []
+    if not tracks and not decisions:
+        return None
+    active = [t for t in tracks if t.get("status") == "active"]
+    gated = [t for t in tracks if t.get("status") == "gated"]
+    paused = [t for t in tracks if t.get("status") == "paused"]
+    done = [t for t in tracks if t.get("status") == "done"]
+    counts = {
+        "стройки/дела": len([t for t in active if t.get("kind") in ("build", "project")]),
+        "обучение": len([t for t in active if t.get("kind") == "learn"]),
+        "ученики": len([t for t in active if t.get("kind") == "student"]),
+    }
+    count_text = ", ".join(f"{k} {v}" for k, v in counts.items() if v)
+    text = f"в работе {len(active)}"
+    if count_text:
+        text += f" ({count_text})"
+    text += f" · ждут решения {len(gated)}"
+    if paused:
+        text += f" · на паузе {len(paused)}"
+    text += f" · готово {len(done)}"
+    if gated:
+        first = sorted(gated, key=lambda t: (t.get("created_day", 0), t.get("id", "")))[0]
+        gate = next(
+            (
+                g for g in sorted(first.get("gates", []), key=lambda g: int(g.get("at", 0)))
+                if not g.get("done") and int(g.get("at", 0)) <= int(first.get("value", 0))
+            ),
+            None,
+        )
+        if gate:
+            text += f" — ⚠ «{first.get('title', '?')}» {first.get('value', 0)}/{first.get('target', 0)}: «{gate.get('text', '')}»"
+            if len(gated) > 1:
+                text += f" (+ещё {len(gated) - 1})"
+    return text
+
+
+def world_brief_addon(data: dict) -> str | None:
+    """Одна строка развития для show --brief; синхронизирует world.json, если доступен world.py."""
+    world_path = DATA.with_name("world.json")
+    if not world_path.exists():
+        return None
+    day = int(data.get("calendar", {}).get("day", 1))
+    name = str((data.get("meta") or {}).get("campaign") or "")
+    module = _load_world_module()
+    if module is not None:
+        try:
+            state, existed = module.load_state(world_path, day)
+            _, mutated = module.sync_state(state, day)
+            if existed and mutated:
+                module.save_state(world_path, state, name)
+            if hasattr(module, "render_brief_line"):
+                return module.render_brief_line(state)
+            return _world_fallback_line(state)
+        except Exception:
+            pass
+    try:
+        state = json.loads(world_path.read_text(encoding="utf-8-sig"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    return _world_fallback_line(state)
+
+
+def campaign_dir() -> Path | None:
+    env = os.environ.get("CAMPAIGN_DIR")
+    if env:
+        path = Path(env).expanduser().resolve()
+        return path if (path / "campaign.json").exists() else None
+    for candidate in (
+        DATA.parent.parent / "campaign",
+        DATA.parent / "campaign",
+        Path.cwd() / "campaign",
+    ):
+        if (candidate / "campaign.json").exists():
+            return candidate
+    return None
+
+
+def dossier_relations(data: dict) -> list[str]:
+    """НПС, которые ведутся только в досье npc.py (без дубля в таблице campaign.json)."""
+    folder = campaign_dir()
+    if folder is None:
+        return []
+    npcs_dir = folder / "npcs"
+    if not npcs_dir.exists():
+        return []
+    party = [str(member.get("name", "")).strip() for member in data.get("party", []) if member.get("name")]
+    if not party:
+        return []
+    hero = party[0]
+    table_names = {str(npc.get("name", "")).strip().casefold() for npc in data.get("npcs", [])}
+    items: list[tuple[str, int, str]] = []
+    for path in sorted(npcs_dir.glob("*.json")):
+        try:
+            npc = json.loads(path.read_text(encoding="utf-8-sig"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(npc, dict):
+            continue
+        name = str(npc.get("name", "")).strip()
+        if not name or name.casefold() in table_names:
+            continue
+        attitude = (npc.get("attitude") or {}).get(hero)
+        if not isinstance(attitude, dict):
+            continue
+        value = attitude.get("value")
+        if not isinstance(value, int):
+            continue
+        items.append((name, value, str((npc.get("role") or "").split(",")[0].strip())))
+    items.sort(key=lambda item: (-item[1], item[0]))
+    bits = []
+    for name, value, role in items[:10]:
+        bit = f"{name} {value:+d}"
+        if role:
+            bit += f" — {role}"
+        bits.append(bit)
+    if len(items) > 10:
+        bits.append(f"… ещё {len(items) - 10}")
+    return bits
+
+
 def render_brief(data: dict) -> str:
     cal = data.get("calendar", {})
     eco = data.get("economy", {})
     story = data.get("story", {})
     chapter = story.get("chapter", {}) or {}
     day = int(cal.get("day", 0))
-    lines = [f"# Краткий дашборд · День {day} · {cal.get('season', '—')}"]
+    header = f"# Краткий дашборд · День {day}"
+    campaign_name = str((data.get("meta") or {}).get("campaign") or "").strip()
+    season = str(cal.get("season") or "").strip()
+    if campaign_name:
+        header += f" · {campaign_name}"
+    if season:
+        header += f" · {season}"
     if data.get("meta", {}).get("updated"):
-        lines[0] += f" · обновлено {data['meta']['updated']}"
+        header += f" · обновлено {data['meta']['updated']}"
+    lines = [header]
 
     events = [
         event for event in cal.get("events", [])
@@ -483,6 +682,9 @@ def render_brief(data: dict) -> str:
             f"Обязательство: {obligation.get('name', '—')} — {money(obligation.get('amount', 0))} зм "
             f"({obligation.get('terms', '')})"
         )
+    world_line = world_brief_addon(data)
+    if world_line:
+        lines.append(f"**Развитие:** {world_line}")
 
     party = data.get("party", [])
     if party:
@@ -509,7 +711,8 @@ def render_brief(data: dict) -> str:
         lines.append("**Дела:** " + "; ".join(bits))
 
     npcs = sorted(data.get("npcs", []), key=lambda item: (-int(item.get("attitude", 0)), item.get("name", "")))
-    if npcs:
+    dossier_bits = dossier_relations(data)
+    if npcs or dossier_bits:
         bits = []
         for npc in npcs[:10]:
             stage = npc.get("stage", "")
@@ -519,6 +722,7 @@ def render_brief(data: dict) -> str:
             )
         if len(npcs) > 10:
             bits.append(f"… ещё {len(npcs) - 10}")
+        bits.extend(dossier_bits)
         lines.append("**Отношения:** " + "; ".join(bits))
 
     reputation = data.get("reputation", [])
@@ -1590,7 +1794,16 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_init = sub.add_parser("init", help="Создать пустое состояние, если файла нет.")
+    p_init.add_argument("--campaign", help="Название кампании (meta.campaign).")
+    p_init.add_argument("--season", help="Сезон/период (calendar.season).")
     p_init.set_defaults(func=cmd_init)
+
+    p_meta = sub.add_parser("meta", help="Название кампании и сезон.")
+    meta_sub = p_meta.add_subparsers(dest="meta_cmd", required=True)
+    p_meta_set = meta_sub.add_parser("set", help="Задать название кампании и/или сезон.")
+    p_meta_set.add_argument("--campaign")
+    p_meta_set.add_argument("--season")
+    p_meta_set.set_defaults(func=cmd_meta_set)
 
     p_show = sub.add_parser("show", help="Показать дашборд и обновить DASHBOARD.md; --brief — кратко для хода.")
     p_show.add_argument("--brief", action="store_true", help="краткий дашборд для обычного хода (без старых битов и длинных описаний)")

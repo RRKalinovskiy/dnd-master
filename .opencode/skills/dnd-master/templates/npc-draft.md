@@ -44,5 +44,6 @@ romance: интерес | 2 | 1
 # secrets, knows, not_knows, not_saying, trigger, attitude, episode,
 # now_wants, cant_stand, order_conflict, clock, unprompted, idle,
 # romance (стадия | тяга | доверие), attraction_profile, criteria,
-# will_not_forgive, portrait (утверждение = состояние), promise (текст = статус)
+# will_not_forgive, promise (текст = статус);
+# portrait (утверждение = состояние) — общий портрет НПС, не romance.
 # mask, temptation, growth, life — не в тексте черновика; ставятся командами mask / tempt / growth / life.
