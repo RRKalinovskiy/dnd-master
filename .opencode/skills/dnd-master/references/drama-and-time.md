@@ -1,6 +1,6 @@
 # ДРАМА, ПЕРЕЖИВАНИЯ И СЛОЖНЫЙ СЮЖЕТ: ВРЕМЯ, ЛЮБОВЬ, ВЫБОР
 
-Надстройка к `screenwriting.md`, `story-schemes.md` и `plot-engine.md`. Здесь — разбор пяти работ, которые умеют соединять высокий концепт, личную драму и сложную конструкцию: «Интерстеллар», «Ла-Ла Ленд», «Пассажиры», «Марсианин» и сериал «Тьма». Для каждого — как устроен сюжет, чем держится переживание, что взять в D&D и чего не копировать. Спойлеры неизбежны.
+Надстройка к `screenwriting.md`, `story-schemes.md` и `plot-engine.md`. Здесь — разбор пяти работ, которые умеют соединять высокий концепт, личную драму и сложную конструкцию: «Интерстеллар», «Ла-Ла Ленд», «Пассажиры», «Марсианин» и сериал «Тьма». Для каждого — как устроен сюжет, чем держится переживание, что взять в D&D и чего не копировать. Спойлеры неизбежны. Жанровые двигатели и атлас жанров — `genre-atlas.md`.
 
 ## 0. Общий механизм: чем высокий концепт держится за сердце
 
@@ -219,4 +219,4 @@
 - «Пассажиры»: [Vulture: этика твиста](https://vulture.com/2016/12/passengers-twist-ethical.html), [ScreenRant: почему финал вызвал споры](https://screenrant.com/passengers-movie-ending-controversy-explained), [Passengers (2016) — Wikipedia](https://en.wikipedia.org/wiki/Passengers_(2016_film)), [Passengers ending explained](https://thisisbarry.com/film/passengers-2016-movie-plot-ending-explained).
 - «Марсианин»: [Roger Ebert: рецензия](https://rogerebert.com/reviews/the-martian-2015), [Sightlines: анализ](https://sightlines.media/film/286217/the-martian-2015), [Arcplot: структура](https://arcplot.com/movies/the-martian-2015), [Lessons from a Martian](https://systems-wise.com/lessons-from-a-martian).
 - «Тьма»: [Scriptophile: линейная цикличность](https://scriptophile551675913.wordpress.com/2021/08/23/dark-netflix-series-analysis-crafting-linear-circularity/), [Time Travel and Causal Loops in Dark](https://andphilosophy.com/2020/07/06/time-travel-and-causal-loops-in-dark), [Vulture: финал третьего сезона](https://vulture.com/2020/07/dark-season-3-finale-timelines-universes-explained.html), [IGN: объяснение финала](https://ign.com/articles/dark-season-3-ending-explained-finale-netflix).
-- Внутри навыка: `screenwriting.md` (арка, обещания, повороты, расследования), `story-schemes.md` (схемы и разборы киносценариев), `manga-plotting.md` (манга), `plot-engine.md` (глава, сцена, ритм), `templates/plot-bible.md` и `scripts/plot_check.py`.
+- Внутри навыка: `screenwriting.md` (арка, обещания, повороты, расследования), `story-schemes.md` (схемы и разборы киносценариев), `manga-plotting.md` (манга), `genre-atlas.md` (атлас жанров), `plot-engine.md` (глава, сцена, ритм), `templates/plot-bible.md` и `scripts/plot_check.py`.
