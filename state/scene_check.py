@@ -11,6 +11,9 @@
     py -3 state/scene_check.py --file scene.md --mode combat
     py -3 state/scene_check.py --file scene.md --mode description
     py -3 state/scene_check.py --file state/drafts/move.md --mode short
+
+Инструмент не запускается на каждый ход: ключевая сцена — обязательно,
+обычный ход — короткий ответ сразу, `--mode short` только при сомнении.
 """
 
 from __future__ import annotations
