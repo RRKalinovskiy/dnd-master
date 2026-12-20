@@ -12,10 +12,16 @@
   py -3 map.py init
   py -3 map.py add-point silvermoon --name "Сильвермун" --kind city --note "..."
   py -3 map.py link silvermoon everlund --horse 5 --cart 7 --foot 7 --note "..."
+  py -3 map.py link silvermoon everlund --portal 0.02 --note "портал: нужен ключ"
   py -3 map.py show
   py -3 map.py route silvermoon daggerford --mode horse
+  py -3 map.py route silvermoon daggerford --mode horse --no-portals
   py -3 map.py go daggerford --from silvermoon --mode horse
   py -3 map.py here daggerford [--day-part утро]
+
+Порталы — отдельные рёбра `--portal DAYS` (0 = мгновенно, 0.02 ≈ 10 мин):
+в route/go они учитываются по умолчанию вместе с дорогами; `--no-portals`
+исключает их (закрыты, нет ключа, проверить дорогу).
 """
 from __future__ import annotations
 
@@ -38,12 +44,14 @@ for _stream in (sys.stdout, sys.stderr):
 
 SCHEMA = 1
 HOURS_PER_DAY = 8
-MODES = ("foot", "horse", "cart", "ship")
+TRAVEL_MODES = ("foot", "horse", "cart", "ship")
+MODES = TRAVEL_MODES + ("portal",)
 MODE_LABELS = {
     "foot": "пешком",
     "horse": "верхом",
     "cart": "обозом",
     "ship": "кораблём",
+    "portal": "портал",
 }
 DAY_PARTS = ("утро", "день", "вечер", "ночь")
 ID_RE = re.compile(r"^[\w-]+$", re.UNICODE)
@@ -61,6 +69,16 @@ def positive_days(raw: str) -> float:
         raise argparse.ArgumentTypeError(f"не число: {raw!r}")
     if not math.isfinite(value) or value <= 0:
         raise argparse.ArgumentTypeError(f"время должно быть > 0 дней: {raw!r}")
+    return round(value, 4)
+
+
+def nonnegative_days(raw: str) -> float:
+    try:
+        value = float(raw.replace(",", "."))
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"не число: {raw!r}")
+    if not math.isfinite(value) or value < 0:
+        raise argparse.ArgumentTypeError(f"время портала должно быть >= 0 дней: {raw!r}")
     return round(value, 4)
 
 
@@ -147,18 +165,25 @@ def fmt_days(days: float) -> str:
     return clean if clean else "0"
 
 
+def fmt_portal(days: float) -> str:
+    return "мгновенно" if days == 0 else fmt_time(days)
+
+
 def fmt_link(link: dict) -> str:
     parts = []
     for mode in MODES:
         value = link.get(mode)
-        if isinstance(value, (int, float)) and value > 0:
-            parts.append(f"{MODE_LABELS[mode]} {fmt_time(value)}")
+        if not isinstance(value, (int, float)):
+            continue
+        if (mode == "portal" and value >= 0) or (mode != "portal" and value > 0):
+            shown = fmt_portal(value) if mode == "portal" else fmt_time(value)
+            parts.append(f"{MODE_LABELS[mode]} {shown}")
     if not parts:
         parts.append("время не задано")
     if link.get("oneway"):
         parts.append("только " + link.get("a", "?") + " → " + link.get("b", "?"))
     if link.get("note"):
-        parts.append(f"({link['note']})")
+        parts.append(f"заметка: {link['note']}")
     return ", ".join(parts)
 
 
@@ -178,39 +203,47 @@ def require_point(state: dict, point_id: str) -> dict:
 
 
 class Graph:
-    def __init__(self, state: dict, mode: str):
+    def __init__(self, state: dict, mode: str, include_portals: bool = True):
         self.mode = mode
-        self.adj: dict[str, list[tuple[str, float, dict]]] = {}
+        self.include_portals = include_portals
+        self.adj: dict[str, list[tuple[str, float, dict, str]]] = {}
+
+        def add_edge(a: str, b: str, weight: float, link: dict, kind: str) -> None:
+            self.adj.setdefault(a, []).append((b, float(weight), link, kind))
+            if not link.get("oneway"):
+                self.adj.setdefault(b, []).append((a, float(weight), link, kind))
+
         for link in state.get("links", []):
             if not isinstance(link, dict):
                 continue
             a, b = link.get("a"), link.get("b")
             if not isinstance(a, str) or not isinstance(b, str):
                 continue
-            value = link.get(mode)
-            if not isinstance(value, (int, float)) or value <= 0:
-                continue
-            self.adj.setdefault(a, []).append((b, float(value), link))
-            if not link.get("oneway"):
-                self.adj.setdefault(b, []).append((a, float(value), link))
+            base = link.get(mode)
+            if isinstance(base, (int, float)) and base > 0:
+                add_edge(a, b, float(base), link, "road")
+            if include_portals:
+                portal = link.get("portal")
+                if isinstance(portal, (int, float)) and portal >= 0:
+                    add_edge(a, b, float(portal), link, "portal")
 
     def route(self, start: str, target: str, mode: str) -> tuple[float, list[dict], list[str]] | None:
         if start == target:
             return 0.0, [], [start]
         heap = [(0.0, start)]
         dist = {start: 0.0}
-        prev: dict[str, tuple[str, dict] | None] = {start: None}
+        prev: dict[str, tuple[str, dict, str] | None] = {start: None}
         while heap:
             cost, node = heapq.heappop(heap)
             if cost > dist.get(node, math.inf) + 1e-12:
                 continue
             if node == target:
                 break
-            for nxt, weight, link in self.adj.get(node, []):
+            for nxt, weight, link, kind in self.adj.get(node, []):
                 new_cost = cost + weight
                 if new_cost + 1e-12 < dist.get(nxt, math.inf):
                     dist[nxt] = new_cost
-                    prev[nxt] = (node, link)
+                    prev[nxt] = (node, link, kind)
                     heapq.heappush(heap, (new_cost, nxt))
         if target not in dist:
             return None
@@ -222,12 +255,9 @@ class Graph:
             item = prev.get(cur)
             if not item:
                 return None
-            parent, link = item
-            # link could be traversed backwards
-            if link.get("a") == parent and link.get("b") == cur:
-                steps.append({"from": parent, "to": cur, "link": link, "oneway": bool(link.get("oneway"))})
-            else:
-                steps.append({"from": parent, "to": cur, "link": link, "oneway": False})
+            parent, link, kind = item
+            value = link.get("portal", 0.0) if kind == "portal" else link.get(mode, 0.0)
+            steps.append({"from": parent, "to": cur, "link": link, "kind": kind, "value": float(value)})
             path.append(parent)
             cur = parent
         steps.reverse()
@@ -277,9 +307,13 @@ def cmd_link(args: argparse.Namespace, camp: Path, path: Path, day: int | None, 
         die("нельзя связать точку с самой собой")
     require_point(state, a)
     require_point(state, b)
-    modes = {m: getattr(args, m) for m in MODES if getattr(args, m) is not None}
-    if not modes:
-        die("укажи хотя бы один режим: --foot, --horse, --cart или --ship (в днях пути)")
+    modes = {m: getattr(args, m) for m in TRAVEL_MODES if getattr(args, m) is not None}
+    if getattr(args, "portal", None) is not None:
+        modes["portal"] = args.portal
+    if args.portal_off and args.portal is not None:
+        die("нельзя одновременно --portal и --portal-off")
+    if not modes and not args.portal_off:
+        die("укажи хотя бы один режим: --foot, --horse, --cart, --ship или --portal (в днях пути)")
     existing = None
     for link in state["links"]:
         if not isinstance(link, dict):
@@ -288,6 +322,15 @@ def cmd_link(args: argparse.Namespace, camp: Path, path: Path, day: int | None, 
         if pair == {a, b}:
             existing = link
             break
+    if args.portal_off:
+        if existing is None or "portal" not in existing:
+            die(f"у связи {a} ↔ {b} нет портала")
+        existing.pop("portal", None)
+        if not any(isinstance(existing.get(m), (int, float)) and existing.get(m) > 0 for m in TRAVEL_MODES):
+            state["links"].remove(existing)
+            save_state(path, state, name)
+            print(f"Портал убран; связь {a} ↔ {b} удалена (других режимов не было).")
+            return 0
     if existing is None:
         existing = {"a": a, "b": b}
         state["links"].append(existing)
@@ -310,24 +353,45 @@ def cmd_link(args: argparse.Namespace, camp: Path, path: Path, day: int | None, 
     return 0
 
 
-def print_route(state: dict, start: str, target: str, mode: str) -> tuple[float, list[str]] | None:
-    graph = Graph(state, mode)
+def print_route(state: dict, start: str, target: str, mode: str, include_portals: bool = True) -> tuple[float, list[str]] | None:
+    graph = Graph(state, mode, include_portals=include_portals)
     result = graph.route(start, target, mode)
     point = lambda pid: state["points"].get(pid, {}).get("name") or pid  # noqa: E731
     if result is None:
+        portal_hint = "" if include_portals else " (без порталов)"
         print(
-            f"Маршрут не задан: {start} → {target} ({MODE_LABELS.get(mode, mode)}). "
+            f"Маршрут не задан{portal_hint}: {start} → {target} ({MODE_LABELS.get(mode, mode)}). "
             f"Зафиксируй время один раз: map.py link {start} {target} --{mode} <дни> --note \"...\"",
             file=sys.stderr,
         )
         return None
     total, steps, path = result
-    print(f"Маршрут: {' → '.join(point(p) for p in path)} ({MODE_LABELS.get(mode, mode)})")
+    has_portal = any(step["kind"] == "portal" for step in steps)
+    label = MODE_LABELS.get(mode, mode)
+    if has_portal:
+        label += " + порталы"
+    elif not include_portals:
+        label += ", без порталов"
+    print(f"Маршрут: {' → '.join(point(p) for p in path)} ({label})")
     for step in steps:
         link = step["link"]
-        value = float(link.get(mode, 0))
-        print(f"  {point(step['from'])} → {point(step['to'])}: {fmt_time(value)} ({fmt_days(value)} дн.)")
+        value = step["value"]
+        suffix = ""
+        if step["kind"] == "portal":
+            suffix = " — портал"
+            if link.get("note"):
+                suffix += f" ({link['note']})"
+        shown = fmt_portal(value) if step["kind"] == "portal" else fmt_time(value)
+        print(f"  {point(step['from'])} → {point(step['to'])}: {shown} ({fmt_days(value)} дн.){suffix}")
     print(f"Итого: {fmt_time(total)} ({fmt_days(total)} дн. пути)")
+    if include_portals and has_portal:
+        base = Graph(state, mode, include_portals=False).route(start, target, mode)
+        if base is not None:
+            saved = base[0] - total
+            if saved > 1e-9:
+                print(f"Без порталов: {fmt_time(base[0])} ({fmt_days(base[0])} дн.); короче на {fmt_time(saved)}")
+            else:
+                print(f"Без порталов было бы: {fmt_time(base[0])} ({fmt_days(base[0])} дн.)")
     return total, path
 
 
@@ -378,7 +442,7 @@ def cmd_route(args: argparse.Namespace, camp: Path, path: Path, day: int | None,
     a, b = norm_id(args.a), norm_id(args.b)
     require_point(state, a)
     require_point(state, b)
-    result = print_route(state, a, b, args.mode)
+    result = print_route(state, a, b, args.mode, include_portals=not args.no_portals)
     return 0 if result else 1
 
 
@@ -391,7 +455,7 @@ def cmd_go(args: argparse.Namespace, camp: Path, path: Path, day: int | None, na
         die("не указано, откуда идти: задай --from <id> или установи текущую точку (map.py here <id>)")
     origin = norm_id(origin)
     require_point(state, origin)
-    result = print_route(state, origin, target, args.mode)
+    result = print_route(state, origin, target, args.mode, include_portals=not args.no_portals)
     if not result:
         return 1
     total, _ = result
@@ -456,8 +520,11 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("link", help="задать/обновить время между точками (в днях пути; 0.125 = 1 ч.)")
     p.add_argument("a")
     p.add_argument("b")
-    for mode in MODES:
+    for mode in TRAVEL_MODES:
         p.add_argument(f"--{mode}", type=positive_days, metavar="DAYS")
+    p.add_argument("--portal", type=nonnegative_days, metavar="DAYS",
+                   help="время перехода через портал (0 = мгновенно; 0.02 ≈ 10 мин.)")
+    p.add_argument("--portal-off", action="store_true", help="убрать портал у этой связи")
     p.add_argument("--note")
     p.add_argument("--oneway", action="store_true", help="только из a в b")
     p.add_argument("--two-way", action="store_true", help="снять прежнюю односторонность")
@@ -467,12 +534,14 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("route", help="рассчитать маршрут по записанным рёбрам")
     p.add_argument("a")
     p.add_argument("b")
-    p.add_argument("--mode", choices=MODES, default="foot")
+    p.add_argument("--mode", choices=TRAVEL_MODES, default="foot")
+    p.add_argument("--no-portals", action="store_true", help="не учитывать порталы (закрыты, нет ключа)")
 
     p = sub.add_parser("go", help="рассчитать переход и сделать точку текущей (день не меняет)")
     p.add_argument("to")
     p.add_argument("--from", dest="frm")
-    p.add_argument("--mode", choices=MODES, default="foot")
+    p.add_argument("--mode", choices=TRAVEL_MODES, default="foot")
+    p.add_argument("--no-portals", action="store_true", help="не учитывать порталы (закрыты, нет ключа)")
     p.add_argument("--day-part", choices=DAY_PARTS)
 
     p = sub.add_parser("here", help="показать или установить текущую точку")
