@@ -31,6 +31,7 @@ py -3 .opencode/skills/dnd-master/scripts/npc.py pack aelira rovina --scene "...
 | Что | Где |
 |---|---|
 | Состояние | `isekai/state/campaign.json` |
+| Карта и время переходов | `isekai/state/map.json`; `scripts/map.py route/go/link` (время не считать «на глаз»; нет ребра — зафиксировать один раз) |
 | Дашборд / таблица НПС | `isekai/state/DASHBOARD.md`, `isekai/state/NPCS.md` (генерируются) |
 | Журнал героя | `isekai/state/ЖУРНАЛ — Мидзуки.md` (большой — только точечно/для сверки) |
 | Карта сцены и черновики | `isekai/state/drafts/scene_card.md`, `isekai/state/drafts/` |
@@ -57,7 +58,7 @@ py -3 .opencode/skills/dnd-master/scripts/npc.py pack aelira rovina --scene "...
 1. `campaign.py show --brief` (полный `show` — на границе главы/сохранении).
 2. Прочитать главу в `СЮЖЕТ — 12 глав.md` / `СЮЖЕТ — Глава N*.md` (релевантный кусок).
 3. Открыть карточки присутствующих: голос, цель, страх, тайна, ложь, отношение, доверие; собрать `npc.py pack <ids> --scene "..."` (и `--gm`, если сцена касается тайны; не цитировать).
-4. Сверить календарь, сезон, погоду, деньги.
+4. Сверить календарь, сезон, погоду, деньги; для перехода — `map.py route/go` (`isekai/state/map.json`).
 5. Карта `isekai/state/drafts/scene_card.md` нужна только для важного бита и ключевой сцены (по триггеру, `references/scene-weight.md`): 6 пунктов — хочет/теряет, сопротивление, что изменится + эмоциональный сдвиг, эмоциональный подстрочник, первая и последняя реплика. Обычный ход — по умолчанию — карту не требует: короткий ответ сразу, без классификации веса и лишних reference.
 6. Фронты (`npc.py front list`) тикают без игрока; в сцене двигать хотя бы один фронт или часы спутника.
 
@@ -85,7 +86,8 @@ py -3 .opencode/skills/dnd-master/scripts/npc.py pack aelira rovina --scene "...
 
 | Что | Команда |
 |---|---|
-| День | `campaign.py day N` (с `DND_STATE`) |
+| День | `campaign.py day N` (с `DND_STATE`); после перехода — по `map.py go` |
+| Карта | `scripts/map.py go/here/link/add-point`; время — только из `isekai/state/map.json`, новое ребро фиксируется один раз |
 | Деньги | `campaign.py gold +N --reason "..."` |
 | Опыт | `campaign.py xp --all --amount N` (или `--who ... --amount ...`) |
 | Отношение | `campaign.py npc delta --name "..." +1 --reason "..."` |
