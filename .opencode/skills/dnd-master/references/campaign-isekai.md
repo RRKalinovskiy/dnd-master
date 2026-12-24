@@ -32,6 +32,7 @@ py -3 .opencode/skills/dnd-master/scripts/npc.py pack aelira rovina --scene "...
 |---|---|
 | Состояние | `isekai/state/campaign.json` |
 | Карта и время переходов | `isekai/state/map.json`; `scripts/map.py route/go/link` (время не считать «на глаз»; нет ребра — зафиксировать один раз) |
+| Связи мира | `isekai/state/relations.json`; `scripts/relations.py link/wedding/for/check`; `npc.py pack` печатает «Связи (граф)» / «Союзы (граф)»; родня и союзы — только здесь (`references/relations.md`) |
 | Дашборд / таблица НПС | `isekai/state/DASHBOARD.md`, `isekai/state/NPCS.md` (генерируются) |
 | Журнал героя | `isekai/state/ЖУРНАЛ — Мидзуки.md` (большой — только точечно/для сверки) |
 | Карта сцены и черновики | `isekai/state/drafts/scene_card.md`, `isekai/state/drafts/` |

@@ -23,6 +23,7 @@
 | Фронты | `isekai/campaign/fronts.json` | `npc.py front list` |
 | Развитие мира (стройки, обучение, ученики, решения) | `world.json` рядом с `campaign.json` (`state/world.json` у «Дома Эха») | `world.py brief` — автосинк по календарю; `show`/`check` по запросу |
 | Карта и переходы | `map.json` рядом с `campaign.json` (`state/map.json`, `isekai/state/map.json`, `kromka/state/map.json`): точки, рёбра, время в днях пути, текущая точка | `scripts/map.py route/go/show`; читаемая выжимка — `templates/map-atlas.md` |
+| Связи мира (родня, дружба, наставничество, союзы, свадьбы) | `relations.json` рядом с `campaign.json` (`state/relations.json`, `isekai/state/relations.json`, `kromka/state/relations.json` и др.); граф людей, ролей и союзов | `scripts/relations.py link/wedding/for/check`; `npc.py pack` и `show` подмешивают строки «Связи (граф)» / «Союзы (граф)» |
 | Короткие факты, линии, сцены «Дома Эха» | `state/story_index.jsonl` (+ авто-записи из `campaign.json`) | `state/story.db` — кэш, пересобирается `story.py build` |
 | План главы и сюжет | `isekai/СЮЖЕТ — 12 глав.md`, `isekai/СЮЖЕТ — Глава N.md`, `campaign.json#story.chapter` | — |
 | Канон мира «Дома Эха» | `ХРОНИКА`, `КАЛЕНДАРЬ`, `ПЕРСОНАЖИ`, `ПАМЯТЬ ПЕРСОНАЖЕЙ`, `ДЕЛА И БИЗНЕС`, `ЖУРНАЛ ОПЫТА`, `ГАЙД МАСТЕРА`, `⛔ КОНТРОЛЬ` | `brain/areas/*.md` — ссылки и выводы |
@@ -149,6 +150,7 @@
 | Когда | Что |
 |---|---|
 | Каждая сцена | Время, золото, отношения, репутация, обещания; 1–3 записи в индекс/досье |
+| Связи / свадьба / разрыв | `relations.py link` / `wedding` (союз + супруги) / `union-end` / `unlink` — сразу после сцены, затем `relations.py check`; родство не стирается |
 | Каждый бой | Раунды, ХП, состояния, ресурсы, лут, опыт |
 | Каждый месяц | Тик дел и отчёт |
 | Стройки/обучение/ученики | При смене дня или таймскипе — `world.py brief`; при вложении/уроке/решении — `advance`/`resolve`/`decide`; не каждый ход |
@@ -195,6 +197,11 @@ py -3 state/campaign.py chapter new --title "..." --goal "..."
 py -3 state/campaign.py chapter end
 py -3 state/campaign.py chapter open-world --note "чем закрыт стержень"   # финал: открытый мир, show --brief покажет режим
 py -3 state/campaign.py chapter beat --text "..."
+# связи между персонажами (родня, дружба, свадьбы, триады):
+py -3 .opencode/skills/dnd-master/scripts/relations.py init --scan
+py -3 .opencode/skills/dnd-master/scripts/relations.py for "Лираэль"
+py -3 .opencode/skills/dnd-master/scripts/relations.py wedding --members teo lirrael selina --kind triad --day 1240
+py -3 .opencode/skills/dnd-master/scripts/relations.py check
 py -3 state/campaign.py goal --text "..." --confidence "гипотеза|подтверждено|изменилась" --evidence "..."
 py -3 state/campaign.py combat start --location "..."
 ```

@@ -227,7 +227,97 @@ def _life_lines(npc):
     return out
 
 
-def render_pack(npc, party, gm=False):
+def relations_path(r):
+    """relations.json рядом со state/campaign.json или явный RELATIONS_FILE."""
+    env = os.environ.get("RELATIONS_FILE")
+    if env:
+        p = Path(env).expanduser()
+        return p if p.exists() else None
+    state_env = os.environ.get("DND_STATE")
+    if state_env:
+        p = Path(state_env).expanduser().resolve().parent / "relations.json"
+        if p.exists():
+            return p
+    p = r.parent / "state" / "relations.json"
+    return p if p.exists() else None
+
+
+def load_relations(r):
+    p = relations_path(r)
+    if not p:
+        return None
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else None
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
+def find_relation_person(relations, npc):
+    people = relations.get("people") or {}
+    nid = npc.get("id")
+    name = str(npc.get("name") or "").strip().casefold()
+    for pid, person in people.items():
+        if not isinstance(person, dict):
+            continue
+        if nid and (pid == nid or person.get("dossier_id") == nid):
+            return pid
+        names = [pid, person.get("name") or "", *(person.get("aliases") or [])]
+        if name and any(str(x).strip().casefold() == name for x in names if str(x).strip()):
+            return pid
+    return None
+
+
+def render_relation_lines(npc, relations):
+    if not isinstance(relations, dict):
+        return []
+    pid = find_relation_person(relations, npc)
+    if not pid:
+        return []
+    people = relations.get("people") or {}
+    status_labels = {
+        "active": "активно", "estranged": "в ссоре/отчуждены",
+        "broken": "разорвано", "ended": "завершено", "planned": "готовится",
+    }
+    union_labels = {"marriage": "брак", "triad": "триада", "partnership": "союз", "betrothal": "помолвка"}
+    label = lambda x: (people.get(x) or {}).get("name") or x  # noqa: E731
+    links = []
+    for edge in relations.get("edges") or []:
+        if not isinstance(edge, dict):
+            continue
+        if edge.get("a") == pid:
+            other = edge.get("b")
+            role = edge.get("b_role") or edge.get("type")
+        elif edge.get("b") == pid:
+            other = edge.get("a")
+            role = edge.get("a_role") or edge.get("type")
+        else:
+            continue
+        status = edge.get("status", "active")
+        bit = f"{label(other)} — {role}"
+        if status != "active":
+            bit += f" [{status_labels.get(status, status)}]"
+        if edge.get("note"):
+            bit += f" ({edge['note']})"
+        links.append(bit)
+    out = []
+    if links:
+        out.append("Связи (граф): " + "; ".join(links))
+    unions = [u for u in relations.get("unions") or [] if isinstance(u, dict) and pid in (u.get("members") or [])]
+    if unions:
+        bits = []
+        for union in unions:
+            others = [label(x) for x in union.get("members", []) if x != pid]
+            bits.append(
+                f"{union_labels.get(union.get('kind'), union.get('kind'))} с {', '.join(others)}"
+                f" (с дня {union.get('since_day', '—')}; {status_labels.get(union.get('status'), union.get('status'))})"
+                + (f" — {union['note']}" if union.get("note") else "")
+            )
+        out.append("Союзы (граф): " + "; ".join(bits))
+    return out
+
+
+def render_pack(npc, party, gm=False, relations=None):
     out = []
     head = f"{npc['name']} · {npc.get('kind', 'npc')} · {npc.get('tier', 'C')}"
     if npc.get("role"):
@@ -342,6 +432,7 @@ def render_pack(npc, party, gm=False):
         out.append(line)
 
     out.extend(_life_lines(npc))
+    out.extend(render_relation_lines(npc, relations))
 
     if npc.get("not_saying"):
         out.append("Не говорит: " + "; ".join(npc["not_saying"]))
@@ -358,8 +449,8 @@ def render_pack(npc, party, gm=False):
     return "\n".join(out)
 
 
-def render_show(npc):
-    out = [render_pack(npc, list((npc.get("attitude") or {}).keys()), gm=True)]
+def render_show(npc, relations=None):
+    out = [render_pack(npc, list((npc.get("attitude") or {}).keys()), gm=True, relations=relations)]
     eps = npc.get("episodes") or []
     if eps:
         out.append("Эпизоды:")
@@ -401,16 +492,18 @@ def cmd_list(args):
 
 
 def cmd_show(args):
-    print(render_show(load_npc(root(), args.id)))
+    r = root()
+    print(render_show(load_npc(r, args.id), relations=load_relations(r)))
 
 
 def cmd_pack(args):
     r = root()
     camp = load_campaign(r)
     party = camp.get("party", [])
+    relations = load_relations(r)
     blocks = []
     for nid in args.ids:
-        blocks.append(render_pack(load_npc(r, nid), party, gm=args.gm))
+        blocks.append(render_pack(load_npc(r, nid), party, gm=args.gm, relations=relations))
     if args.scene:
         print(f"СЦЕНА: {args.scene}")
         print()
