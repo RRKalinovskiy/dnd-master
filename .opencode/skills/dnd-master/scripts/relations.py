@@ -55,6 +55,22 @@ UNION_LABELS = {
     "partnership": "союз",
     "betrothal": "помолвка",
 }
+GENDER_ALIASES = {
+    "м": "м", "муж": "м", "мужской": "м", "мужчина": "м", "m": "м", "male": "м", "он": "м",
+    "ж": "ж", "жен": "ж", "женский": "ж", "женщина": "ж", "f": "ж", "female": "ж", "она": "ж",
+    "ср": "ср", "средний": "ср", "небинарный": "ср", "nb": "ср", "n": "ср", "оно": "ср", "они": "ср",
+    "?": "?", "неизвестно": "?", "не указан": "?", "unknown": "?", "u": "?",
+}
+GENDER_LABELS = {"м": "м (он)", "ж": "ж (она)", "ср": "ср", "?": "?"}
+
+
+def normalize_gender(value):
+    if value is None:
+        return ""
+    raw = str(value).strip().lower().replace("ё", "е")
+    if not raw:
+        return ""
+    return GENDER_ALIASES.get(raw)
 
 # type -> (a_role, b_role, group, symmetric)
 TYPE_DEFAULTS = {
@@ -230,26 +246,32 @@ def scan_people(camp_path: Path, state: dict) -> int:
     added = 0
     camp = load_campaign(camp_path)
 
-    def ensure(pid: str, name: str, kind: str = "npc", dossier_id: str | None = None) -> None:
+    def ensure(pid: str, name: str, kind: str = "npc", dossier_id: str | None = None,
+               gender: str = "") -> None:
         nonlocal added
+        g = normalize_gender(gender) or ""
         existing = find_person(state, pid) or find_person(state, name)
         if existing:
             p = state["people"][existing]
             if dossier_id and not p.get("dossier_id"):
                 p["dossier_id"] = dossier_id
+            if g and not p.get("gender"):
+                p["gender"] = g
             return
         entry = {"name": name or pid, "kind": kind, "aliases": []}
         if dossier_id:
             entry["dossier_id"] = dossier_id
+        if g:
+            entry["gender"] = g
         state["people"][pid] = entry
         added += 1
 
     for member in camp.get("party", []):
         if isinstance(member, dict) and member.get("name"):
-            ensure(str(member["name"]), str(member["name"]), "pc")
+            ensure(str(member["name"]), str(member["name"]), "pc", gender=str(member.get("gender") or ""))
     for npc in camp.get("npcs", []):
         if isinstance(npc, dict) and npc.get("name"):
-            ensure(str(npc["name"]), str(npc["name"]), "npc")
+            ensure(str(npc["name"]), str(npc["name"]), "npc", gender=str(npc.get("gender") or ""))
     campdir = find_campaign_dir(camp_path)
     if campdir and (campdir / "npcs").exists():
         for p in sorted((campdir / "npcs").glob("*.json")):
@@ -259,7 +281,8 @@ def scan_people(camp_path: Path, state: dict) -> int:
                 continue
             nid = str(d.get("id") or p.stem)
             name = str(d.get("name") or nid)
-            ensure(nid, name, str(d.get("kind") or "npc"), dossier_id=nid)
+            ensure(nid, name, str(d.get("kind") or "npc"), dossier_id=nid,
+                   gender=str(d.get("gender") or ""))
     return added
 
 
@@ -377,6 +400,8 @@ def person_view(state: dict, pid: str, *, with_header: bool = True) -> list[str]
     out: list[str] = []
     if with_header:
         headline = f"# {person.get('name') or pid} ({pid})"
+        if person.get("gender"):
+            headline += " · пол: " + GENDER_LABELS.get(person.get("gender"), str(person["gender"]))
         if person.get("alive") is False:
             headline += " · умер(ла)" + (f", день {person['died_day']}" if person.get("died_day") else "")
         out.append(headline)
@@ -448,13 +473,20 @@ def cmd_add_person(args: argparse.Namespace) -> int:
     pid = norm_ref(args.id)
     if not pid or not ID_RE.match(pid):
         die("id человека — одно слово без пробелов")
-    person = state["people"].setdefault(pid, {"name": args.name or pid, "kind": args.kind, "aliases": []})
+    gender = normalize_gender(args.gender) if args.gender is not None else ""
+    if args.gender is not None and not gender:
+        die(f"пол «{args.gender}»: допустимо м, ж, ср или ? (или мужской/женский/неизвестно)")
+    person = state["people"].setdefault(
+        pid, {"name": args.name or pid, "kind": args.kind or "npc", "aliases": []}
+    )
     if args.name:
         person["name"] = args.name
     if args.kind:
         person["kind"] = args.kind
     if args.dossier_id:
         person["dossier_id"] = args.dossier_id
+    if gender:
+        person["gender"] = gender
     for alias in (args.alias or []):
         alias = norm_ref(alias)
         if alias and alias not in person.setdefault("aliases", []):
@@ -643,6 +675,8 @@ def validate_state(state: dict) -> tuple[list[str], list[str]]:
             continue
         if not person.get("name"):
             errors.append(f"человек {pid}: нет name")
+        if person.get("gender") and person.get("gender") not in GENDER_LABELS:
+            errors.append(f"человек {pid}: пол {person.get('gender')!r} — допустимо м, ж, ср или ?")
         if "alive" in person and not isinstance(person.get("alive"), bool):
             errors.append(f"человек {pid}: alive должен быть true/false")
         if "died_day" in person and not isinstance(person.get("died_day"), int):
@@ -737,7 +771,8 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("add-person", help="добавить или обновить человека")
     p.add_argument("id")
     p.add_argument("--name")
-    p.add_argument("--kind", default="npc")
+    p.add_argument("--kind", default=None, choices=["pc", "npc"])
+    p.add_argument("--gender", help="м | ж | ср | ? (для согласования в сценах)")
     p.add_argument("--alias", action="append")
     p.add_argument("--dossier-id")
     p.add_argument("--note")

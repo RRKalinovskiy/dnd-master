@@ -19,6 +19,8 @@
 from __future__ import annotations
 
 import argparse
+import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -155,6 +157,418 @@ SUBTEXT_PATTERNS = [re.compile(pattern, re.IGNORECASE) for pattern in SUBTEXT_PA
 EMOTION_LABEL_PATTERNS = [re.compile(pattern, re.IGNORECASE) for pattern in EMOTION_LABEL_PATTERNS]
 EMOTION_CLICHE_PATTERNS = [re.compile(pattern, re.IGNORECASE) for pattern in EMOTION_CLICHE_PATTERNS]
 CONFESSION_PATTERNS = [re.compile(pattern, re.IGNORECASE) for pattern in CONFESSION_PATTERNS]
+
+# ---------- Пол и согласование (русский) ----------
+GENDER_ALIASES = {
+    "м": "м", "муж": "м", "мужской": "м", "мужчина": "м", "m": "м", "male": "м", "он": "м",
+    "ж": "ж", "жен": "ж", "женский": "ж", "женщина": "ж", "f": "ж", "female": "ж", "она": "ж",
+    "ср": "ср", "средний": "ср", "небинарный": "ср", "nb": "ср", "n": "ср", "оно": "ср", "они": "ср",
+    "?": "?", "неизвестно": "?", "не указан": "?", "unknown": "?", "u": "?",
+}
+SPEECH_PAIRS = [
+    ("сказал", "сказала"), ("ответил", "ответила"), ("спросил", "спросила"),
+    ("прошептал", "прошептала"), ("прошипел", "прошипела"), ("крикнул", "крикнула"),
+    ("закричал", "закричала"), ("воскликнул", "воскликнула"),
+    ("пробормотал", "пробормотала"), ("буркнул", "буркнула"),
+    ("произнес", "произнесла"), ("добавил", "добавила"), ("продолжил", "продолжила"),
+    ("повторил", "повторила"), ("перебил", "перебила"), ("отрезал", "отрезала"),
+    ("заметил", "заметила"), ("молвил", "молвила"),
+]
+ACTION_PAIRS = [
+    ("выдохнул", "выдохнула"), ("вздохнул", "вздохнула"),
+    ("усмехнулся", "усмехнулась"), ("улыбнулся", "улыбнулась"),
+    ("засмеялся", "засмеялась"), ("рассмеялся", "рассмеялась"),
+    ("хмыкнул", "хмыкнула"), ("фыркнул", "фыркнула"),
+    ("кивнул", "кивнула"), ("мотнул", "мотнула"),
+    ("пожал", "пожала"), ("покачал", "покачала"),
+    ("нахмурился", "нахмурилась"), ("поморщился", "поморщилась"),
+    ("удивился", "удивилась"), ("обрадовался", "обрадовалась"),
+    ("испугался", "испугалась"), ("рассердился", "рассердилась"),
+    ("задумался", "задумалась"), ("смутился", "смутилась"),
+    ("растерялся", "растерялась"), ("согласился", "согласилась"),
+    ("отказался", "отказалась"), ("повернулся", "повернулась"),
+    ("обернулся", "обернулась"), ("отвернулся", "отвернулась"),
+    ("подошел", "подошла"), ("пришел", "пришла"), ("ушел", "ушла"),
+    ("вошел", "вошла"), ("вышел", "вышла"), ("вернулся", "вернулась"),
+    ("остался", "осталась"), ("остановился", "остановилась"),
+    ("встал", "встала"), ("сел", "села"),
+    ("поднялся", "поднялась"), ("спустился", "спустилась"), ("лег", "легла"),
+    ("поднял", "подняла"), ("опустил", "опустила"), ("взял", "взяла"),
+    ("дал", "дала"), ("положил", "положила"), ("поставил", "поставила"),
+    ("протянул", "протянула"), ("показал", "показала"),
+    ("спрятал", "спрятала"), ("достал", "достала"),
+    ("схватил", "схватила"), ("сжал", "сжала"), ("отпустил", "отпустила"),
+    ("толкнул", "толкнула"), ("ударил", "ударила"),
+    ("коснулся", "коснулась"), ("прикоснулся", "прикоснулась"),
+    ("обнял", "обняла"), ("поцеловал", "поцеловала"),
+    ("посмотрел", "посмотрела"), ("взглянул", "взглянула"), ("глянул", "глянула"),
+    ("увидел", "увидела"), ("услышал", "услышала"), ("слушал", "слушала"),
+    ("смотрел", "смотрела"), ("говорил", "говорила"),
+    ("замолчал", "замолчала"), ("помолчал", "помолчала"),
+    ("подумал", "подумала"), ("понял", "поняла"), ("решил", "решила"),
+    ("знал", "знала"), ("хотел", "хотела"), ("мог", "могла"),
+    ("был", "была"), ("стал", "стала"), ("жил", "жила"),
+    ("любил", "любила"), ("боялся", "боялась"), ("надеялся", "надеялась"),
+    ("верил", "верила"), ("помнил", "помнила"), ("забыл", "забыла"),
+    ("ждал", "ждала"), ("искал", "искала"), ("нашел", "нашла"),
+    ("потерял", "потеряла"), ("бросил", "бросила"), ("оставил", "оставила"),
+    ("держал", "держала"), ("нес", "несла"), ("шел", "шла"),
+    ("бежал", "бежала"), ("ехал", "ехала"), ("спал", "спала"),
+    ("сидел", "сидела"), ("стоял", "стояла"), ("лежал", "лежала"),
+    ("пил", "пила"), ("ел", "ела"), ("работал", "работала"),
+    ("сделал", "сделала"), ("попробовал", "попробовала"),
+    ("успел", "успела"), ("сумел", "сумела"), ("смог", "смогла"),
+    ("ошибся", "ошиблась"), ("сам", "сама"), ("готов", "готова"),
+    ("рад", "рада"), ("должен", "должна"), ("согласен", "согласна"),
+    ("уверен", "уверена"), ("виноват", "виновата"),
+    ("счастлив", "счастлива"), ("спокоен", "спокойна"),
+]
+WORD_GENDER: dict[str, str] = {}
+for _m, _f in SPEECH_PAIRS + ACTION_PAIRS:
+    WORD_GENDER.setdefault(_m, "м")
+    WORD_GENDER.setdefault(_f, "ж")
+SPEECH_WORDS = {w for pair in SPEECH_PAIRS for w in pair}
+ONE_WORD_SELF = {
+    "сам", "сама", "готов", "готова", "рад", "рада", "должен", "должна",
+    "согласен", "согласна", "уверен", "уверена", "виноват", "виновата",
+    "счастлив", "счастлива", "спокоен", "спокойна", "пришел", "пришла",
+    "понял", "поняла", "решил", "решила",
+}
+NEUTRAL_MODS = (
+    "же", "не", "уже", "ведь", "снова", "опять", "тихо", "молча", "просто",
+    "даже", "все", "также", "тоже", "быстро", "медленно", "громко", "сразу",
+    "наконец", "явно", "осторожно", "вдруг", "теперь", "тут", "здесь",
+    "потом", "сначала", "еще", "больше", "никогда", "всегда", "точно",
+    "правда", "честно", "совсем", "очень", "слишком", "немного", "чуть",
+    "почти", "наверное", "конечно", "действительно", "обычно", "часто",
+    "редко", "иногда", "сегодня", "вчера", "завтра", "утром", "вечером",
+    "ночью", "днем", "давно", "раньше", "пока", "только",
+)
+NEUTRAL_MODS_RE = "|".join(NEUTRAL_MODS)
+STOP_AFTER_YA = {
+    "что", "чтобы", "когда", "если", "пока", "как", "потому", "поэтому",
+    "который", "которая", "которое", "которые", "которого", "которой",
+    "он", "она", "они", "ты", "вы", "мы",
+}
+SENTENCE_SPLIT_RE = re.compile(r"[^.!?…]+[.!?…]?")
+
+
+def _norm_ru(value: object) -> str:
+    return str(value).lower().replace("ё", "е")
+
+
+def _norm_gender(value: object) -> str:
+    if value is None:
+        return ""
+    raw = _norm_ru(value).strip()
+    if not raw:
+        return ""
+    g = GENDER_ALIASES.get(raw)
+    return g if g in ("м", "ж", "ср", "?") else ""
+
+
+def _gender_word(value: object) -> str:
+    return {"м": "мужской", "ж": "женский"}.get(_norm_gender(value), "неизвестный")
+
+
+def _load_gender_people(state_arg: str | None, file_path: Path) -> dict[str, str]:
+    """Имена → пол из campaign.json, досье campaign/npcs и relations.json."""
+    people: dict[str, str] = {}
+
+    def add_person(name: object, gender: object, aliases: list | tuple = ()) -> None:
+        g = _norm_gender(gender)
+        if g not in ("м", "ж"):
+            return
+        names = [name, *list(aliases or [])]
+        for raw in names:
+            nm = _norm_ru(raw).strip()
+            if nm and len(nm) >= 2 and nm not in people:
+                people[nm] = g
+
+    state_paths: list[Path] = []
+    if state_arg:
+        state_paths.append(Path(state_arg).expanduser())
+    env_state = os.environ.get("DND_STATE")
+    if env_state:
+        state_paths.append(Path(env_state).expanduser())
+    for anc in (file_path.parent, *file_path.parents):
+        cand = anc / "campaign.json"
+        if cand.exists():
+            state_paths.append(cand)
+            break
+    for cand in (Path.cwd() / "state" / "campaign.json",):
+        if cand.exists():
+            state_paths.append(cand)
+    seen_states: set[Path] = set()
+    loaded_states: list[Path] = []
+    for sp in state_paths:
+        try:
+            rp = sp.resolve()
+        except OSError:
+            continue
+        if rp in seen_states or not rp.exists():
+            continue
+        seen_states.add(rp)
+        try:
+            data = json.loads(rp.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(data, dict):
+            continue
+        loaded_states.append(rp)
+        for member in data.get("party") or []:
+            if isinstance(member, dict):
+                add_person(member.get("name"), member.get("gender"), member.get("aliases") or [])
+        for npc in data.get("npcs") or []:
+            if isinstance(npc, dict):
+                add_person(npc.get("name"), npc.get("gender"), npc.get("aliases") or [])
+
+    dossier_dirs: list[Path] = []
+    env_camp = os.environ.get("CAMPAIGN_DIR")
+    if env_camp:
+        dossier_dirs.append(Path(env_camp).expanduser() / "npcs")
+    for sp in loaded_states:
+        dossier_dirs.extend([sp.parent.parent / "campaign" / "npcs", sp.parent / "campaign" / "npcs"])
+    dossier_dirs.append(Path.cwd() / "campaign" / "npcs")
+    seen_dirs: set[Path] = set()
+    for dd in dossier_dirs:
+        try:
+            rdd = dd.resolve()
+        except OSError:
+            continue
+        if rdd in seen_dirs or not rdd.is_dir():
+            continue
+        seen_dirs.add(rdd)
+        for fp in sorted(rdd.glob("*.json")):
+            try:
+                d = json.loads(fp.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            if isinstance(d, dict):
+                add_person(d.get("name") or fp.stem, d.get("gender"), d.get("aliases") or [])
+
+    relation_paths: list[Path] = []
+    env_rel = os.environ.get("RELATIONS_FILE")
+    if env_rel:
+        relation_paths.append(Path(env_rel).expanduser())
+    for sp in loaded_states:
+        relation_paths.append(sp.parent / "relations.json")
+    for rp in relation_paths:
+        try:
+            real = rp.resolve()
+        except OSError:
+            continue
+        if not real.exists():
+            continue
+        try:
+            rel = json.loads(real.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if isinstance(rel, dict):
+            for person in (rel.get("people") or {}).values():
+                if isinstance(person, dict):
+                    add_person(person.get("name"), person.get("gender"), person.get("aliases") or [])
+    return people
+
+
+def _clause_snippet(text: str, start: int, end: int, pad: int = 32) -> str:
+    part = text[max(0, start - pad): min(len(text), end + pad)]
+    return " ".join(part.split())
+
+
+def _first_person_markers_from_sentence(raw_sentence: str) -> set[tuple[str, str]]:
+    found: set[tuple[str, str]] = set()
+    snorm = _norm_ru(raw_sentence)
+    core = re.sub(r"^\s*[-—–]+\s*", "", raw_sentence).strip()
+    bg = _norm_ru(core).strip(" .,!?…;:—–-\"'«»")
+    if " " not in bg and bg in ONE_WORD_SELF and not core.rstrip().endswith("?"):
+        g = WORD_GENDER.get(bg)
+        if g:
+            found.add((bg, g))
+    for m in re.finditer(r"(?<![а-яa-z])я(?![а-яa-z])", snorm):
+        tail = snorm[m.end(): m.end() + 60]
+        cut = re.search(r"[.,;:!?—–]", tail)
+        if cut:
+            tail = tail[:cut.start()]
+        tokens = re.findall(r"[а-яa-z-]+", tail)
+        for token in tokens[:7]:
+            if token in STOP_AFTER_YA:
+                break
+            g = WORD_GENDER.get(token)
+            if g:
+                found.add((token, g))
+                break
+    for m in re.finditer(r"(?<![а-яa-z])я\b([^,.;!?]{0,80}?)\b(сам|сама)\b", snorm):
+        between = m.group(1)
+        if re.search(r"(?<![а-яa-z])(?:он|она|они|ты|вы|мы)\b", between):
+            continue
+        word = m.group(2)
+        g = WORD_GENDER.get(word)
+        if g:
+            found.add((word, g))
+    return found
+
+
+def _subject_pattern(people: dict[str, str]) -> str:
+    names = sorted(people.keys(), key=len, reverse=True)
+    parts = ["он", "она", *[re.escape(n) for n in names]]
+    return "(?:" + "|".join(parts) + ")"
+
+
+def _extract_attributions(narr_norm: str, narr_raw: str, people: dict[str, str]) -> tuple[set[str], list[tuple[str, str]]]:
+    """Вернуть (пол автора реплики, [(сообщение, сниппет)])."""
+    if not narr_norm.strip():
+        return set(), []
+    subject_alt = _subject_pattern(people)
+    after_re = re.compile(rf"^\s+(?:(?:{NEUTRAL_MODS_RE})\s+){{0,3}}({subject_alt})(?![а-яa-z])")
+    before_re = re.compile(rf"(?<![а-яa-z])({subject_alt})\s+(?:(?:{NEUTRAL_MODS_RE})\s+){{0,3}}$")
+    genders: set[str] = set()
+    problems: list[tuple[str, str]] = []
+    for m in re.finditer(r"[а-яa-z-]+", narr_norm):
+        word = m.group(0)
+        if word not in SPEECH_WORDS:
+            continue
+        verb_g = WORD_GENDER.get(word)
+        if not verb_g:
+            continue
+        start, end = m.span()
+        subject = None
+        subj_span = None
+        after = narr_norm[end:]
+        ma = after_re.match(after)
+        if ma:
+            subject = ma.group(1)
+            subj_span = (end + ma.start(1), end + ma.end(1))
+        else:
+            before = narr_norm[:start].rstrip()
+            mb = before_re.search(before)
+            if mb:
+                subject = mb.group(1)
+                subj_span = (mb.start(1), mb.end(1))
+        if not subject:
+            continue
+        if subject in ("он", "она"):
+            subj_g = "м" if subject == "он" else "ж"
+        else:
+            subj_g = people.get(subject) or ""
+        genders.add(verb_g)
+        snip_start = min(start, subj_span[0]) if subj_span else start
+        snip_end = max(end, subj_span[1]) if subj_span else end
+        snippet = _clause_snippet(narr_raw, snip_start, snip_end, pad=22)
+        if subj_g and subj_g != verb_g:
+            msg = (
+                f"авторские слова «{snippet}»: «{word}» — {_gender_word(verb_g)} род, "
+                f"а «{subject}» — {_gender_word(subj_g)}."
+            )
+            problems.append((msg, snippet))
+    return genders, problems
+
+
+def _split_dialogue_line(line: str) -> tuple[str, str] | None:
+    if "—" not in line and "–" not in line:
+        return None
+    parts = re.split(r"[—–]", line)
+    if len(parts) < 2:
+        return None
+    speech = " ".join(parts[1::2]).strip()
+    narration = " ".join(parts[0::2]).strip()
+    return speech, narration
+
+
+def check_gender(text: str, people: dict[str, str]) -> list[str]:
+    issues: list[str] = []
+    seen: set[str] = set()
+
+    def add(msg: str, key: str | None = None) -> None:
+        k = key or msg
+        if k in seen:
+            return
+        seen.add(k)
+        issues.append(msg)
+
+    norm = _norm_ru(text)
+
+    pron_re = re.compile(
+        rf"(?<![а-яa-z])(он|она)(?:\s+(?:{NEUTRAL_MODS_RE})){{0,3}}\s+([а-яa-z-]+)"
+    )
+    for m in pron_re.finditer(norm):
+        pron, word = m.group(1), m.group(2)
+        wg = WORD_GENDER.get(word)
+        if not wg:
+            continue
+        exp = "м" if pron == "он" else "ж"
+        if wg != exp:
+            snip = _clause_snippet(text, m.start(), m.end(), pad=14)
+            add(
+                f"согласование: «{snip}» — «{pron}» ({_gender_word(exp)}) "
+                f"не сочетается с «{word}» ({_gender_word(wg)}).",
+                key=f"pron:{m.start()}:{word}",
+            )
+
+    if people:
+        for name, g in sorted(people.items(), key=lambda x: -len(x[0])):
+            name = name.strip()
+            if len(name) < 2:
+                continue
+            pattern = re.compile(
+                rf"(?<![а-яa-z]){re.escape(name)}(?:\s+(?:{NEUTRAL_MODS_RE})){{0,2}}\s+([а-яa-z-]+)"
+            )
+            for m in pattern.finditer(norm):
+                word = m.group(1)
+                wg = WORD_GENDER.get(word)
+                if wg and wg != g:
+                    snip = _clause_snippet(text, m.start(), m.end(), pad=10)
+                    add(
+                        f"имя и род: «{snip}» — «{word}» ({_gender_word(wg)}), "
+                        f"а имя «{text[m.start():m.start() + len(name)]}» ({_gender_word(g)}).",
+                        key=f"name:{m.start()}:{word}",
+                    )
+
+    for line in text.splitlines():
+        split = _split_dialogue_line(line)
+        if not split:
+            continue
+        speech_raw, narr_raw = split
+        if not speech_raw and not narr_raw:
+            continue
+        speech_markers: set[tuple[str, str]] = set()
+        if speech_raw:
+            for raw_sent in SENTENCE_SPLIT_RE.findall(speech_raw):
+                speech_markers |= _first_person_markers_from_sentence(raw_sent)
+        attr_genders: set[str] = set()
+        attr_problems: list[tuple[str, str]] = []
+        if narr_raw:
+            attr_genders, attr_problems = _extract_attributions(
+                _norm_ru(narr_raw), narr_raw, people
+            )
+            for msg, snip in attr_problems:
+                add("пол/согласование: " + msg, key="attr:" + snip)
+        marker_genders = {g for _, g in speech_markers}
+        if len(marker_genders) > 1:
+            words = ", ".join(f"«{w}»" for w, _ in sorted(speech_markers))
+            add(
+                f"речь от первого лица: в одной реплике смешаны формы ({words}) — "
+                "один говорящий не может быть то «он», то «она».",
+                key=f"mixed:{line.strip()[:80]}",
+            )
+        if len(attr_genders) == 1 and len(marker_genders) == 1:
+            ag = next(iter(attr_genders))
+            mg = next(iter(marker_genders))
+            if ag != mg:
+                attr_word = "мужской" if ag == "м" else "женский"
+                mark_word = "мужской" if mg == "м" else "женский"
+                marks = ", ".join(f"«{w}»" for w, _ in sorted(speech_markers))
+                narr_snip = " ".join(narr_raw.split())
+                add(
+                    f"реплика: в авторских словах «{narr_snip}» — {attr_word} род, "
+                    f"а в речи от первого лица ({marks}) — {mark_word}. "
+                    "Один и тот же говорящий не может быть то «он», то «сама».",
+                    key=f"turn:{narr_snip}:{marks}",
+                )
+    return issues
+
+
+
 
 MODES = {
     "dialogue": {
@@ -322,6 +736,7 @@ def main() -> int:
     parser.add_argument("--file", required=True, help="Путь к черновику сцены.")
     parser.add_argument("--mode", choices=sorted(MODES), default="dialogue")
     parser.add_argument("--min-words", type=int)
+    parser.add_argument("--state", help="campaign.json для сверки пола персонажей (иначе DND_STATE или рядом с черновиком)")
     args = parser.parse_args()
 
     path = Path(args.file)
@@ -330,6 +745,8 @@ def main() -> int:
         return 2
     text = path.read_text(encoding="utf-8-sig")
     metrics = analyze(text)
+    gender_people = _load_gender_people(args.state, path.resolve())
+    gender_issues = check_gender(text, gender_people)
     limits = dict(MODES[args.mode])
     if args.min_words is not None:
         limits["min_words"] = args.min_words
@@ -374,6 +791,11 @@ def main() -> int:
         warnings.append("повторяющиеся зачины предложений: " + examples + ".")
     if args.mode == "combat" and metrics["dice_terms"] < 3:
         warnings.append("мало механических маркеров боя (d20, КД, ХП, инициатива, спасбросок, урон).")
+    if gender_issues:
+        for issue in gender_issues[:8]:
+            warnings.append("пол/согласование: " + issue)
+        if len(gender_issues) > 8:
+            warnings.append(f"пол/согласование: ещё {len(gender_issues) - 8} замечаний — проверь диалог целиком.")
 
     signals = metrics["emotion_body"] + metrics["emotion_subtext"]
     if metrics["total_words"] >= 300 and signals < limits["min_emotion"]:
@@ -423,6 +845,10 @@ def main() -> int:
     print(f"Абзацев: {metrics['paragraphs']}; предложений: {metrics['sentences']}")
     if metrics["reply_count"]:
         print("Длины реплик: " + ", ".join(str(reply["words"]) for reply in metrics["replies"]))
+    if gender_issues:
+        print(f"Пол и согласование: замечаний {len(gender_issues)} (известно имён: {len(gender_people)}).")
+    else:
+        print(f"Пол и согласование: замечаний нет (известно имён: {len(gender_people)}).")
     print("")
 
     if failures:

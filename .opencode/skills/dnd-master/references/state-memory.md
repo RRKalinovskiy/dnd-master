@@ -19,7 +19,7 @@
 | Что | Источник истины | Кэш / представление |
 |---|---|---|
 | День, события, деньги, партия, дела, отношения, репутация, глава, цель, бой | `campaign.json` (Дом Эха — `state/`, Стеклянный трон — `isekai/state/`) через `campaign.py` | `DASHBOARD.md`, `NPCS.md` — только чтение, генерируются |
-| Живые досье НПС (голос, тяга, доверие, портрет, часы, обещания) | `isekai/campaign/npcs/*.json` через `npc.py` | `npc.py pack` |
+| Живые досье НПС (пол, голос, тяга, доверие, портрет, часы, обещания) | `isekai/campaign/npcs/*.json` через `npc.py` | `npc.py pack` (строка «Пол: …») |
 | Фронты | `isekai/campaign/fronts.json` | `npc.py front list` |
 | Развитие мира (стройки, обучение, ученики, решения) | `world.json` рядом с `campaign.json` (`state/world.json` у «Дома Эха») | `world.py brief` — автосинк по календарю; `show`/`check` по запросу |
 | Карта и переходы | `map.json` рядом с `campaign.json` (`state/map.json`, `isekai/state/map.json`, `kromka/state/map.json`): точки, рёбра, время в днях пути, текущая точка | `scripts/map.py route/go/show`; читаемая выжимка — `templates/map-atlas.md` |
@@ -187,6 +187,10 @@ py -3 state/campaign.py event add --day 240 --title "Суд" --kind plot --stake
 py -3 state/campaign.py event done e1
 py -3 state/campaign.py gold +120 --reason "продажа жемчужины"
 py -3 state/campaign.py xp --who "Тео Свист" --amount 300
+py -3 state/campaign.py party add --name "Тео" --class Бард --gender м
+py -3 state/campaign.py party gender --name "Тео" м        # пол героя/спутника для сцен
+py -3 state/campaign.py npc add --name "Лира" --role капитан --gender ж
+py -3 state/campaign.py npc set --name "Лира" --gender ж
 py -3 state/campaign.py npc list
 py -3 state/campaign.py npc show --name "Лираэль"
 py -3 state/campaign.py npc delta --name "Лираэль" +1 --reason "сдержал обещание"
@@ -237,6 +241,7 @@ py -3 state/story.py build
 py -3 state/scene_check.py --file state/drafts/scene.md --mode dialogue
 py -3 state/scene_check.py --file state/drafts/scene.md --mode combat
 py -3 state/scene_check.py --file state/drafts/scene.md --mode description
+py -3 state/scene_check.py --file state/drafts/scene.md --mode short --state path/to/campaign.json   # пол/согласование с кампанией
 ```
 
 **`brain/brain.py`** (только если `second-brain` подключён; иначе шаг пропускается):

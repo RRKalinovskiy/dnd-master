@@ -37,6 +37,36 @@ for _s in (sys.stdout, sys.stderr):
 STAGES = ["интерес", "симпатия", "уязвимость", "выбор", "союз"]
 STAGE_TRUST = {"интерес": 0, "симпатия": 2, "уязвимость": 4, "выбор": 6, "союз": 8}
 
+GENDER_ALIASES = {
+    "м": "м", "муж": "м", "мужской": "м", "мужчина": "м", "m": "м", "male": "м", "он": "м",
+    "ж": "ж", "жен": "ж", "женский": "ж", "женщина": "ж", "f": "ж", "female": "ж", "она": "ж",
+    "ср": "ср", "средний": "ср", "небинарный": "ср", "nb": "ср", "n": "ср", "оно": "ср", "они": "ср",
+    "?": "?", "неизвестно": "?", "не указан": "?", "unknown": "?", "u": "?",
+}
+GENDER_TEXT = {
+    "м": "м — он; сказал, пришёл, сам, готов",
+    "ж": "ж — она; сказала, пришла, сама, готова",
+    "ср": "ср — согласовывать осторожно (они/оно; форма зависит от персонажа)",
+    "?": "? — пол не указан; не угадывать по имени/роли, переформулировать или уточнить",
+}
+
+
+def normalize_gender(value):
+    """'м' | 'ж' | 'ср' | '?' | '' (пусто) | None (непонятно)."""
+    if value is None:
+        return ""
+    raw = str(value).strip().lower().replace("ё", "е")
+    if not raw:
+        return ""
+    return GENDER_ALIASES.get(raw)
+
+
+def gender_line(npc):
+    g = normalize_gender(npc.get("gender"))
+    if g:
+        return f"Пол: {GENDER_TEXT[g]}"
+    return "Пол: не указан — не угадывать по имени/роли; уточни в каноне или задай `npc.py gender <id> м|ж`"
+
 
 def die(msg):
     print(f"ошибка: {msg}", file=sys.stderr)
@@ -323,6 +353,7 @@ def render_pack(npc, party, gm=False, relations=None):
     if npc.get("role"):
         head += f" · {npc['role']}"
     out.append(head)
+    out.append(gender_line(npc))
 
     v = npc.get("voice") or {}
     if v.get("register"):
@@ -476,6 +507,7 @@ def cmd_list(args):
             [
                 n["id"],
                 n.get("name", ""),
+                n.get("gender") or "—",
                 n.get("tier", "C"),
                 n.get("kind", "npc"),
                 ro.get("stage", "—") if romantic else "—",
@@ -484,7 +516,7 @@ def cmd_list(args):
                 att_line(n, party) or "—",
             ]
         )
-    head = ["id", "имя", "тир", "кто", "роман", "тяга/дов", "часы", "отношение"]
+    head = ["id", "имя", "пол", "тир", "кто", "роман", "тяга/дов", "часы", "отношение"]
     widths = [max(len(str(x)) for x in col) for col in zip(head, *rows)] if rows else [len(h) for h in head]
     for line in [head, *rows]:
         print("  ".join(str(c).ljust(w) for c, w in zip(line, widths)).rstrip())
@@ -1115,6 +1147,7 @@ def blank_npc(nid, name, tier="C", kind="npc"):
     npc = {
         "id": nid,
         "name": name,
+        "gender": "",
         "tier": tier,
         "kind": kind,
         "role": "",
@@ -1289,6 +1322,11 @@ def apply_block(r, camp, block):
 
         if key == "role":
             npc["role"] = val
+        elif key == "gender":
+            g = normalize_gender(val)
+            if not g:
+                die(f"пол «{val}»: допустимо м, ж, ср или ? (или мужской/женский/неизвестно)")
+            npc["gender"] = g
         elif key == "voice":
             npc.setdefault("voice", {})["register"] = val
         elif key == "calls":
@@ -1471,6 +1509,9 @@ def cmd_lint(args):
 
         if n.get("tier") == "A" and not n.get("anchors"):
             bad("тир A без якорных реплик — голос не удержится")
+        if n.get("gender") not in (None, ""):
+            if normalize_gender(n.get("gender")) is None:
+                bad(f"пол «{n.get('gender')}»: допустимо м, ж, ср или ?")
         if not ((n.get("voice") or {}).get("never")):
             bad("нет списка «никогда» — НПС сползёт в услужливость")
 
@@ -1614,8 +1655,29 @@ def cmd_new(args):
     p = npc_path(r, args.id)
     if p.exists():
         die(f"{p} уже существует")
-    save_npc(r, blank_npc(args.id, args.name, args.tier, args.kind))
+    gender = ""
+    if args.gender:
+        gender = normalize_gender(args.gender)
+        if not gender:
+            die(f"пол «{args.gender}»: допустимо м, ж, ср или ? (или мужской/женский/неизвестно)")
+    npc = blank_npc(args.id, args.name, args.tier, args.kind)
+    if gender:
+        npc["gender"] = gender
+    save_npc(r, npc)
     print(f"создан {p}")
+    if gender:
+        print(f"  {gender_line(npc)}")
+
+
+def cmd_gender(args):
+    r = root()
+    npc = load_npc(r, args.id)
+    g = normalize_gender(args.value)
+    if not g:
+        die(f"пол «{args.value}»: допустимо м, ж, ср или ? (или мужской/женский/неизвестно)")
+    npc["gender"] = g
+    save_npc(r, npc)
+    print(f"{npc['name']}: {gender_line(npc)}")
 
 
 def main():
@@ -1786,7 +1848,13 @@ def main():
     p.add_argument("--name", required=True)
     p.add_argument("--tier", default="C", choices=["A", "B", "C"])
     p.add_argument("--kind", default="npc", choices=["npc", "companion"])
+    p.add_argument("--gender", default="", help="м | ж | ср | ?")
     p.set_defaults(func=cmd_new)
+
+    p = sub.add_parser("gender", help="задать пол НПС (м/ж/ср/?) для согласования в сценах")
+    p.add_argument("id")
+    p.add_argument("value")
+    p.set_defaults(func=cmd_gender)
 
     args = ap.parse_args()
     args.func(args)

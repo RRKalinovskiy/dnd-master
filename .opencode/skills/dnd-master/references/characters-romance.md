@@ -24,6 +24,7 @@
 У каждого важного НПС (поля досье `npc.py` — в §10):
 
 - **Внешность** — рост, телосложение, лицо, волосы, глаза, голос, запах, одежда.
+- **Пол** (`gender`: `м` | `ж` | `ср` | `?`) — обязателен для говорящего НПС: от него зависят он/она, сказал/сказала, пришёл/пришла, сам/сама. `npc.py pack` печатает «Пол: …»; не угадывать по имени. Если пол неизвестен — `?` и переформулировать без рода или уточнить в каноне.
 - **Характер** — 3 черты, 1 противоречие.
 - **Цель** (`wants`) — чего хочет сейчас.
 - **Страх** (`fears`) — чего избегает.
@@ -334,6 +335,8 @@
 $env:CAMPAIGN_DIR="<проект>\isekai\campaign"
 py -3 .opencode/skills/dnd-master/scripts/npc.py pack aelira rovina --scene "Яблоня, утро"
 py -3 .opencode/skills/dnd-master/scripts/npc.py pack aelira --gm    # тайны и горизонт знаний; не цитировать игроку
+py -3 .opencode/skills/dnd-master/scripts/npc.py gender aelira ж      # пол для согласования в сценах: м | ж | ср | ?
+py -3 .opencode/skills/dnd-master/scripts/npc.py new ira --name "Ира" --gender ж
 py -3 .opencode/skills/dnd-master/scripts/npc.py front list
 py -3 .opencode/skills/dnd-master/scripts/npc.py log aelira "испекла первый хлеб"
 py -3 .opencode/skills/dnd-master/scripts/npc.py feel aelira --pull +1 --trust +1
@@ -366,6 +369,7 @@ py -3 .opencode/skills/dnd-master/scripts/npc.py snapshot pre-day289
 py -3 .opencode/skills/dnd-master/scripts/npc.py lint
 ```
 
+- `gender <id> м|ж|ср|?` — задать пол НПС; `import` понимает строку `gender: ж`; `new --gender ж`. `pack`/`show` печатают «Пол: ж — она; сказала, пришла, сама, готова» (или «Пол: не указан — не угадывать по имени/роли…»). При «не указан» открой канон/досье или переформулируй без рода; `scene_check.py` сверяет пол в сценах с досье/партией/`relations.json`.
 - `feel --stage` — только когда событие действительно закрыло стадию.
 - `mask` — **показное** (что видит герой), если НПС притворяется; `feel` и `romance.stage/pull/trust` — **настоящее**. `--clear` снимает маску. `lint` ругается, если колебание полное, шаг среды меньше 14 дней и т. п.
 - `tempt` — активное сватовство/соблазн: `start --who ... --offer ... --stakes ... --max N`; `tick --n 1 --why "..."`; `set --n N`; `show`; `clear`. Полное колебание — сигнал к сцене выбора, а не автоматический увод.

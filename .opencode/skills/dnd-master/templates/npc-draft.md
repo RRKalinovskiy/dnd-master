@@ -9,8 +9,11 @@
 Правило: писать только наблюдаемое — что сказал, что сделал, что о нём известно.
 Мотивы не выдумывать: если не следует из поступков, это портрет со состоянием `не проверено`.
 
+**Пол (`gender`) обязателен для говорящих НПС:** `м` (он), `ж` (она), `ср`, `?`. Он попадает в `npc.py pack` строкой «Пол: …» и удерживает согласование: он/она, сказал/сказала, пришёл/пришла, сам/сама. Не угадывать пол по имени.
+
 ### gorm | Горм Пепел | A | npc
 role: соляной пристав, знает всех в городе
+gender: м
 voice: медленно, любит уточнять
 never: не отвечает на вопросы о Гильдии; не угрожает вслух
 anchors: Всё в порядке. Пока. | Я записываю.
@@ -27,6 +30,7 @@ portrait: держит слово = не проверено
 
 ### tessa | Тесса | B | companion
 role: служанка в «Соли»
+gender: ж
 voice: тихо, короткими фразами
 never: не смотрит в глаза
 anchors: Я только принесла. | Не здесь.
@@ -40,7 +44,7 @@ order_conflict: выполнит, но с ценой
 romance: интерес | 2 | 1
 
 # Поля
-# role, voice, never, tics, calls, anchors, wants, fears, worldview,
+# gender (м | ж | ср | ?), role, voice, never, tics, calls, anchors, wants, fears, worldview,
 # secrets, knows, not_knows, not_saying, trigger, attitude, episode,
 # now_wants, cant_stand, order_conflict, clock, unprompted, idle,
 # romance (стадия | тяга | доверие), attraction_profile, criteria,

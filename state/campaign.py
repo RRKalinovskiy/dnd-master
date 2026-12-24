@@ -42,6 +42,14 @@ XP_TABLE = [
 ]
 
 GENERIC_STAGES = {"враг", "враждебный", "настороженный", "знакомый", "союзник", "друг", "близкий"}
+GENDER_ALIASES = {
+    "м": "м", "муж": "м", "мужской": "м", "мужчина": "м", "m": "м", "male": "м", "он": "м",
+    "ж": "ж", "жен": "ж", "женский": "ж", "женщина": "ж", "f": "ж", "female": "ж", "она": "ж",
+    "ср": "ср", "средний": "ср", "небинарный": "ср", "nb": "ср", "n": "ср", "оно": "ср", "они": "ср",
+    "?": "?", "неизвестно": "?", "не указан": "?", "unknown": "?", "u": "?",
+}
+GENDER_BADGE = {"м": "м (он)", "ж": "ж (она)", "ср": "ср", "?": "?"}
+GENDER_WORD = {"м": "он", "ж": "она", "ср": "ср", "?": "пол ?"}
 EVENT_STATUSES = ("planned", "due", "done", "missed", "cancelled")
 EVENT_LABELS = {
     "planned": "план",
@@ -100,6 +108,26 @@ def parse_signed(value: str) -> int:
 
 def clamp(value: int, low: int, high: int) -> int:
     return max(low, min(high, value))
+
+
+def normalize_gender(value) -> str | None:
+    """'м' | 'ж' | 'ср' | '?' | '' (пусто) | None (непонятно)."""
+    if value is None:
+        return ""
+    raw = str(value).strip().lower().replace("ё", "е")
+    if not raw:
+        return ""
+    return GENDER_ALIASES.get(raw)
+
+
+def gender_badge(value) -> str:
+    g = normalize_gender(value)
+    return GENDER_BADGE.get(g or "", "")
+
+
+def gender_word(value) -> str:
+    g = normalize_gender(value)
+    return GENDER_WORD.get(g or "", "")
 
 
 def money(value: float) -> str:
@@ -219,12 +247,19 @@ def render_dashboard(data: dict) -> str:
     lines.append("## Партия")
     party = data.get("party", [])
     if party:
+        show_gender = any(normalize_gender(member.get("gender")) for member in party)
         rows = []
         for member in party:
             xp = "—" if member.get("xp") is None else money(member.get("xp", 0))
             nxt = "—" if member.get("next") is None else money(member.get("next", 0))
-            rows.append([member.get("name", "—"), member.get("class", "—"), member.get("level", "—"), xp, nxt])
-        lines.extend(md_table(["Кто", "Класс", "Ур.", "Опыт", "До след."], rows))
+            row = [member.get("name", "—"), member.get("class", "—"), member.get("level", "—"), xp, nxt]
+            if show_gender:
+                row.insert(1, gender_badge(member.get("gender")) or "—")
+            rows.append(row)
+        headers = ["Кто", "Класс", "Ур.", "Опыт", "До след."]
+        if show_gender:
+            headers.insert(1, "Пол")
+        lines.extend(md_table(headers, rows))
     else:
         lines.append("—")
     lines.append("")
@@ -251,6 +286,7 @@ def render_dashboard(data: dict) -> str:
     lines.append("## Отношения (шкала −10…+10)")
     npcs = sorted(data.get("npcs", []), key=lambda item: (-int(item.get("attitude", 0)), item.get("name", "")))
     if npcs:
+        show_gender = any(normalize_gender(npc.get("gender")) for npc in npcs[:12])
         rows = []
         for npc in npcs[:12]:
             history = npc.get("history", [])
@@ -262,8 +298,14 @@ def render_dashboard(data: dict) -> str:
             family = npc.get("family", "")
             if family and family not in stage:
                 stage = f"{stage} / {family}"
-            rows.append([npc.get("name", "—"), npc.get("role", "—"), npc.get("attitude", 0), stage, last])
-        lines.extend(md_table(["НПС", "Роль", "Отн.", "Стадия", "Последнее"], rows))
+            row = [npc.get("name", "—"), npc.get("role", "—"), npc.get("attitude", 0), stage, last]
+            if show_gender:
+                row.insert(1, gender_badge(npc.get("gender")) or "—")
+            rows.append(row)
+        headers = ["НПС", "Роль", "Отн.", "Стадия", "Последнее"]
+        if show_gender:
+            headers.insert(1, "Пол")
+        lines.extend(md_table(headers, rows))
     else:
         lines.append("—")
     lines.append("")
@@ -344,9 +386,10 @@ def render_npcs(data: dict) -> str:
         "",
     ]
     npcs = sorted(data.get("npcs", []), key=lambda item: (-int(item.get("attitude", 0)), item.get("name", "")))
+    show_gender = any(normalize_gender(npc.get("gender")) for npc in npcs)
     rows = []
     for npc in npcs:
-        rows.append([
+        row = [
             cell(npc.get("name", "—")),
             cell(npc.get("role", "—")),
             cell(npc.get("attitude", 0)),
@@ -357,8 +400,14 @@ def render_npcs(data: dict) -> str:
             cell(npc.get("fear", "")),
             cell(npc.get("secret", "")),
             cell(npc.get("notes", "")),
-        ])
-    lines.extend(md_table(["НПС", "Роль", "Отн.", "Стадия", "Семья", "Голос", "Хочет", "Боится", "Скрывает", "Заметки"], rows))
+        ]
+        if show_gender:
+            row.insert(1, cell(gender_badge(npc.get("gender")) or "—"))
+        rows.append(row)
+    headers = ["НПС", "Роль", "Отн.", "Стадия", "Семья", "Голос", "Хочет", "Боится", "Скрывает", "Заметки"]
+    if show_gender:
+        headers.insert(1, "Пол")
+    lines.extend(md_table(headers, rows))
     lines.append("")
     return "\n".join(lines)
 
@@ -635,11 +684,18 @@ def dossier_relations(data: dict) -> list[str]:
         value = attitude.get("value")
         if not isinstance(value, int):
             continue
-        items.append((name, value, str((npc.get("role") or "").split(",")[0].strip())))
+        items.append((
+            name,
+            value,
+            str((npc.get("role") or "").split(",")[0].strip()),
+            gender_word(npc.get("gender")),
+        ))
     items.sort(key=lambda item: (-item[1], item[0]))
     bits = []
-    for name, value, role in items[:10]:
+    for name, value, role, gword in items[:10]:
         bit = f"{name} {value:+d}"
+        if gword in ("он", "она"):
+            bit += f" [{gword}]"
         if role:
             bit += f" — {role}"
         bits.append(bit)
@@ -701,10 +757,14 @@ def render_brief(data: dict) -> str:
         for member in party:
             xp = "—" if member.get("xp") is None else money(member.get("xp", 0))
             nxt = "—" if member.get("next") is None else money(member.get("next", 0))
-            pcs.append(
+            label = (
                 f"{member.get('name', '—')} ({member.get('class', '—')}, "
                 f"{member.get('level', '—')} ур., {xp}/{nxt})"
             )
+            word = gender_word(member.get("gender"))
+            if word and normalize_gender(member.get("gender")) in ("м", "ж"):
+                label += f" — {word}"
+            pcs.append(label)
         lines.append("**Партия:** " + "; ".join(pcs))
 
     active_business = [b for b in data.get("businesses", []) if b.get("active", True)]
@@ -725,10 +785,10 @@ def render_brief(data: dict) -> str:
         bits = []
         for npc in npcs[:10]:
             stage = npc.get("stage", "")
-            bits.append(
-                f"{npc.get('name', '—')} {int(npc.get('attitude', 0)):+d}"
-                + (f" ({stage})" if stage else "")
-            )
+            npc_line = f"{npc.get('name', '—')} {int(npc.get('attitude', 0)):+d}"
+            if gender_word(npc.get("gender")) in ("он", "она"):
+                npc_line += f" [{gender_word(npc.get('gender'))}]"
+            bits.append(npc_line + (f" ({stage})" if stage else ""))
         if len(npcs) > 10:
             bits.append(f"… ещё {len(npcs) - 10}")
         bits.extend(dossier_bits)
@@ -866,17 +926,25 @@ def cmd_world_answer(args: argparse.Namespace) -> None:
 
 def cmd_party_list(args: argparse.Namespace) -> None:
     data = load()
+    party = data.get("party", [])
+    show_gender = any(normalize_gender(member.get("gender")) for member in party)
     rows = []
-    for member in data.get("party", []):
-        rows.append([
+    for member in party:
+        row = [
             member.get("name", "—"),
             member.get("role", "—"),
             member.get("class", "—"),
             member.get("level", "—"),
             member.get("xp") if member.get("xp") is not None else "—",
             member.get("next") if member.get("next") is not None else "—",
-        ])
-    for line in md_table(["Кто", "Роль", "Класс", "Ур.", "Опыт", "До след."], rows):
+        ]
+        if show_gender:
+            row.insert(1, gender_badge(member.get("gender")) or "—")
+        rows.append(row)
+    headers = ["Кто", "Роль", "Класс", "Ур.", "Опыт", "До след."]
+    if show_gender:
+        headers.insert(1, "Пол")
+    for line in md_table(headers, rows):
         print(line)
 
 
@@ -885,6 +953,11 @@ def cmd_party_add(args: argparse.Namespace) -> None:
     for member in data.get("party", []):
         if member.get("name", "").lower() == args.name.lower():
             die(f"персонаж «{args.name}» уже есть.")
+    gender = ""
+    if args.gender:
+        gender = normalize_gender(args.gender)
+        if not gender:
+            die(f"пол «{args.gender}»: допустимо м, ж, ср или ? (или мужской/женский/неизвестно)")
     threshold = args.next if args.next is not None else next_xp(args.level)
     member = {
         "name": args.name,
@@ -894,9 +967,24 @@ def cmd_party_add(args: argparse.Namespace) -> None:
         "xp": args.xp,
         "next": threshold,
     }
+    if gender:
+        member["gender"] = gender
     data.setdefault("party", []).append(member)
     save(data)
     print(f"Добавлен в партию: {member['name']} ({member['class']}, ур. {member['level']}).")
+    if gender:
+        print(f"  Пол: {GENDER_BADGE[gender]}")
+
+
+def cmd_party_gender(args: argparse.Namespace) -> None:
+    data = load()
+    member = find_party(data, args.name)
+    gender = normalize_gender(args.gender)
+    if not gender:
+        die(f"пол «{args.gender}»: допустимо м, ж, ср или ? (или мужской/женский/неизвестно)")
+    member["gender"] = gender
+    save(data)
+    print(f"{member.get('name', '?')}: пол {GENDER_BADGE[gender]}")
 
 
 def validate_data(data: dict) -> tuple[list[str], list[str]]:
@@ -954,6 +1042,8 @@ def validate_data(data: dict) -> tuple[list[str], list[str]]:
         nxt = member.get("next")
         if nxt is not None and (not isinstance(nxt, int) or nxt <= 0):
             errors.append(f"{name}: next должен быть целым > 0 или null.")
+        if member.get("gender") not in (None, "") and normalize_gender(member.get("gender")) is None:
+            errors.append(f"{name}: пол {member.get('gender')!r} — допустимо м, ж, ср или ?.")
 
     business_ids: set[str] = set()
     for business in data.get("businesses", []):
@@ -992,6 +1082,8 @@ def validate_data(data: dict) -> tuple[list[str], list[str]]:
             errors.append(f"{name}: отношение должно быть -10..10.")
         if not npc.get("stage"):
             warnings.append(f"{name}: не указана стадия отношений.")
+        if npc.get("gender") not in (None, "") and normalize_gender(npc.get("gender")) is None:
+            errors.append(f"{name}: пол {npc.get('gender')!r} — допустимо м, ж, ср или ?.")
 
     rep_cities: set[str] = set()
     for item in data.get("reputation", []):
@@ -1349,7 +1441,10 @@ def cmd_npc_list(args: argparse.Namespace) -> None:
         stage = npc.get("stage", "—")
         if npc.get("family"):
             stage = f"{stage} / {npc['family']}"
-        rows.append([npc.get("name", "—"), npc.get("role", "—"), npc.get("attitude", 0), stage])
+        name = npc.get("name", "—")
+        if gender_word(npc.get("gender")) in ("он", "она"):
+            name += f" [{gender_word(npc.get('gender'))}]"
+        rows.append([name, npc.get("role", "—"), npc.get("attitude", 0), stage])
     for line in md_table(["НПС", "Роль", "Отношение", "Стадия"], rows):
         print(line)
 
@@ -1366,6 +1461,8 @@ def cmd_npc_show(args: argparse.Namespace) -> None:
     npc = find_npc(data, args.name)
     print(f"# {npc.get('name')}")
     print(f"Роль: {npc.get('role', '—')}")
+    if npc.get("gender"):
+        print(f"Пол: {gender_badge(npc.get('gender'))}")
     print(f"Отношение: {npc.get('attitude')} ({npc.get('stage', '—')})")
     if npc.get("family"):
         print(f"Семья: {npc['family']}")
@@ -1385,6 +1482,11 @@ def cmd_npc_add(args: argparse.Namespace) -> None:
         if npc.get("name", "").lower() == args.name.lower():
             die(f"НПС «{args.name}» уже есть.")
     attitude = clamp(args.attitude, -10, 10)
+    gender = ""
+    if getattr(args, "gender", ""):
+        gender = normalize_gender(args.gender)
+        if not gender:
+            die(f"пол «{args.gender}»: допустимо м, ж, ср или ? (или мужской/женский/неизвестно)")
     npc = {
         "name": args.name,
         "role": args.role,
@@ -1398,9 +1500,13 @@ def cmd_npc_add(args: argparse.Namespace) -> None:
         "notes": args.notes or "",
         "history": [],
     }
+    if gender:
+        npc["gender"] = gender
     data.setdefault("npcs", []).append(npc)
     save(data)
     print(f"Добавлен НПС: {npc['name']} (отношение {attitude}, стадия {npc['stage']}).")
+    if gender:
+        print(f"  Пол: {GENDER_BADGE[gender]}")
 
 
 def cmd_npc_set(args: argparse.Namespace) -> None:
@@ -1408,6 +1514,12 @@ def cmd_npc_set(args: argparse.Namespace) -> None:
     npc = find_npc(data, args.name)
     old_attitude = int(npc.get("attitude", 0))
     changed = False
+    if getattr(args, "gender", None) is not None:
+        gender = normalize_gender(args.gender)
+        if not gender:
+            die(f"пол «{args.gender}»: допустимо м, ж, ср или ? (или мужской/женский/неизвестно)")
+        npc["gender"] = gender
+        changed = True
     for key, value in (
         ("role", args.role), ("stage", args.stage), ("family", args.family),
         ("voice", args.voice), ("goal", args.goal), ("fear", args.fear),
@@ -1891,7 +2003,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--xp", type=int, default=0)
     p.add_argument("--next", type=int)
     p.add_argument("--role", default="спутник")
+    p.add_argument("--gender", default="", help="м | ж | ср | ? (для согласования в сценах)")
     p.set_defaults(func=cmd_party_add)
+    p = party_sub.add_parser("gender", help="задать пол участника партии")
+    p.add_argument("--name", required=True)
+    p.add_argument("gender")
+    p.set_defaults(func=cmd_party_gender)
 
     p_day = sub.add_parser("day", help="Перевести день; при 30 днях — пассивный тик дел.")
     p_day.add_argument("day", type=int)
@@ -1961,6 +2078,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = npc_sub.add_parser("add")
     p.add_argument("--name", required=True)
     p.add_argument("--role", default="")
+    p.add_argument("--gender", default="", help="м | ж | ср | ?")
     p.add_argument("--attitude", type=int, default=0)
     p.add_argument("--stage")
     p.add_argument("--family", default="")
@@ -1976,6 +2094,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--stage")
     p.add_argument("--family")
     p.add_argument("--role")
+    p.add_argument("--gender", help="м | ж | ср | ?")
     p.add_argument("--voice")
     p.add_argument("--goal")
     p.add_argument("--fear")

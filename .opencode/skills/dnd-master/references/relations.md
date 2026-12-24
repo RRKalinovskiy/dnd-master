@@ -20,7 +20,7 @@
 
 ## 2. Что хранится в `relations.json`
 
-- **`people`** — люди (`id → {name, kind, aliases, dossier_id?, note?}`). `id` короткий и стабильный; `aliases` — как зовут в речи.
+- **`people`** — люди (`id → {name, kind, gender?, aliases, dossier_id?, note?, alive?, died_day?}`). `gender` — `м`/`ж`/`ср`/`?` для согласования в сценах (`add-person --gender ж`). `id` короткий и стабильный; `aliases` — как зовут в речи.
 - **`edges`** — связи:
   - `a`, `b` — участники;
   - `type` — тип (`father`, `mother`, `parent`, `son`, `daughter`, `sibling`, `brother`, `sister`, `grandfather`, `grandmother`, `uncle`, `aunt`, `friend`, `best_friend`, `spouse`, `partner`, `lover`, `betrothed`, `ally`, `rival`, `enemy`, `mentor`, `student`, `servant`, `master`, `guardian`, `ward`, `liege`, `vassal`, `colleague`, `other` или свой с ролями);
@@ -58,8 +58,8 @@
 # создать граф рядом с campaign.json и добавить людей из кампании/досье (без связей)
 py -3 .opencode/skills/dnd-master/scripts/relations.py init --scan
 
-py -3 .opencode/skills/dnd-master/scripts/relations.py add-person kelmo --name "Кэлмо" --kind npc
-py -3 .opencode/skills/dnd-master/scripts/relations.py add-person tavven --name "Таввен" --dossier-id tavven
+py -3 .opencode/skills/dnd-master/scripts/relations.py add-person kelmo --name "Кэлмо" --kind npc --gender м
+py -3 .opencode/skills/dnd-master/scripts/relations.py add-person tavven --name "Таввен" --dossier-id tavven --gender м
 
 # родня и дружба: роли с обеих сторон
 py -3 .../relations.py link kelmo tavven --type father --a-role отец --b-role сын --day 1437 --note "родной отец"
@@ -88,6 +88,7 @@ py -3 .../relations.py check            # сироты, дубли, неполн
 - **`unlink`** — пометить связь как `estranged`/`broken`/`ended` (история сохраняется; родство не стирается — его можно только пометить).
 - **`check`** — выход 1 при ошибках: человек не существует, дубль связи, пустые роли, союз без участников, активный союз без активных `spouse`-связей (если не `--no-auto`).
 - `npc.py pack`/`show` читают `relations.json` автоматически: для персонажа из досье выводится строка **«Связи (граф)»** и **«Союзы (граф)»**. Если файла нет — вывод прежний.
+- `gender` в `people` — необязательный, но полезный атрибут для `scene_check.py`: `relations.py for <имя>` печатает `пол: ж (она)`; `scene_check.py` берёт оттуда пол персонажей без досье/таблицы (например, Орм, Брунн, Ириэль), чтобы ловить «Орм пришла». Пол не заменяет родство и не влияет на `check`.
 - Где искать `relations.json`: рядом с `campaign.json` (по `DND_STATE`/`CAMPAIGN_DIR` или из корня кампании). Для «Дом Эха» — `state/relations.json`; для «Стеклянного трона»/«Ясной Кромки»/«Руки помнят» — `<кампания>/state/relations.json`.
 
 ## 5. Как заполнять (в игре и на старте)
