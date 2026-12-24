@@ -155,6 +155,7 @@
 | Каждые 2–4 недели | Влияние среды: `growth tick --days N`; проверка колебания/маски по событиям |
 | По событиям | Живой слой: `life state/taste/tie/memory/rumor/...`; снимать отработавшее, менять `busy`/`where` |
 | Каждая глава | Цель игрока, глава, семена, последствия |
+| Финал / открытый мир | `chapter end`; при закрытии стержня — `chapter open-world --note "…"`; факты и последствия — `story.py add` / `npc.py log`; продолжение — только по выбору игрока (`chapter new`, `after-the-end.md`) |
 | Конец сессии | `validate`/`lint`, `DASHBOARD.md`, корневые документы, `brain/sessions/`, `brain/STATE.md` |
 
 ## 12. Не потерять данные
@@ -191,6 +192,8 @@ py -3 state/campaign.py rep delta --city "Сильвермун" +1 --reason "к�
 py -3 state/campaign.py business tick
 py -3 state/campaign.py chapter show
 py -3 state/campaign.py chapter new --title "..." --goal "..."
+py -3 state/campaign.py chapter end
+py -3 state/campaign.py chapter open-world --note "чем закрыт стержень"   # финал: открытый мир, show --brief покажет режим
 py -3 state/campaign.py chapter beat --text "..."
 py -3 state/campaign.py goal --text "..." --confidence "гипотеза|подтверждено|изменилась" --evidence "..."
 py -3 state/campaign.py combat start --location "..."

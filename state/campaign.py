@@ -290,6 +290,15 @@ def render_dashboard(data: dict) -> str:
             lines.append("Семена: " + "; ".join(str(seed) for seed in seeds))
     else:
         lines.append("—")
+    open_world = story.get("open_world")
+    if isinstance(open_world, dict):
+        note = str(open_world.get("note") or "").strip()
+        line = f"**Открытый мир:** с дня {open_world.get('day', day)} — стержень завершён; мир идёт по инерции."
+        if note:
+            line += f" Заметка: {_brief(note, 260)}"
+        lines.append(line)
+    elif chapter.get("status") == "done":
+        lines.append("**Глава завершена:** следующая глава — `chapter new`; открытый мир — `chapter open-world`.")
     lines.append("")
 
     combat = data.get("combat", {})
@@ -762,6 +771,15 @@ def render_brief(data: dict) -> str:
             lines.append("Последнее семя: " + _brief(seeds[-1], 420))
     else:
         lines.append("**Глава:** —")
+    open_world = story.get("open_world")
+    if isinstance(open_world, dict):
+        note = str(open_world.get("note") or "").strip()
+        line = f"**Открытый мир:** с дня {open_world.get('day', day)} — стержень завершён; мир идёт по инерции."
+        if note:
+            line += f" Заметка: {_brief(note, 260)}"
+        lines.append(line)
+    elif chapter.get("status") == "done":
+        lines.append("**Глава завершена:** следующая глава — `chapter new`; открытый мир — `chapter open-world`.")
 
     combat = data.get("combat", {})
     if combat.get("active"):
@@ -995,6 +1013,14 @@ def validate_data(data: dict) -> tuple[list[str], list[str]]:
         errors.append("story.chapter пуст.")
     elif not chapter.get("goal"):
         warnings.append("у текущей главы нет цели.")
+    open_world = story.get("open_world")
+    if open_world is not None:
+        if not isinstance(open_world, dict):
+            errors.append("story.open_world должен быть объектом {day, note}.")
+        elif not isinstance(open_world.get("day"), int) or open_world["day"] < 1:
+            errors.append("story.open_world.day должен быть целым >= 1.")
+        elif chapter.get("status") == "active":
+            warnings.append("открытый мир отмечен, но текущая глава active: заверши её (chapter end) или начни новую (chapter new).")
 
     active_businesses = [b for b in data.get("businesses", []) if b.get("active", True)]
     next_tick = cal.get("next_business_tick_day")
@@ -1580,6 +1606,12 @@ def cmd_chapter_show(args: argparse.Namespace) -> None:
         print("\nЗавершённые главы:")
         for old in history[-10:]:
             print(f"- {old.get('number')}. {old.get('title')} (день {old.get('started_day')}–{old.get('end_day', '—')})")
+    open_world = story.get("open_world")
+    if isinstance(open_world, dict):
+        note = str(open_world.get("note") or "").strip()
+        print(f"\nРежим: открытый мир с дня {open_world.get('day', '—')} — стержень завершён" + (f" ({note})" if note else ""))
+    elif chapter.get("status") == "done":
+        print("\nГлава завершена: новая глава — `chapter new`; открытый мир — `chapter open-world`.")
 
 
 def cmd_chapter_new(args: argparse.Namespace) -> None:
@@ -1602,6 +1634,7 @@ def cmd_chapter_new(args: argparse.Namespace) -> None:
         "seeds": [],
     }
     story["chapter"] = chapter
+    story.pop("open_world", None)
     save(data)
     print(f"Начата глава {number}. {args.title} (день {day}). Цель: {args.goal}")
 
@@ -1616,6 +1649,21 @@ def cmd_chapter_end(args: argparse.Namespace) -> None:
     chapter["end_day"] = int(data.get("calendar", {}).get("day", 1))
     save(data)
     print(f"Глава {chapter.get('number')}. {chapter.get('title')} завершена. Следующая: py -3 state/campaign.py chapter new --title ... --goal ...")
+    print("Если это конец стержня: py -3 state/campaign.py chapter open-world --note \"чем закрыт стержень\".")
+
+
+def cmd_chapter_open_world(args: argparse.Namespace) -> None:
+    data = load()
+    story = data.setdefault("story", {})
+    chapter = story.get("chapter") or {}
+    if chapter and chapter.get("status") == "active":
+        die("сначала заверши текущую главу: py -3 state/campaign.py chapter end")
+    day = int(data.get("calendar", {}).get("day", 1))
+    note = str(getattr(args, "note", "") or "").strip()
+    story["open_world"] = {"day": day, "note": note}
+    save(data)
+    print(f"Открытый мир отмечен с дня {day}. Стержень завершён; мир идёт по инерции.")
+    print("Продолжение — по выбору игрока: py -3 state/campaign.py chapter new --title ... --goal ...")
 
 
 def cmd_chapter_beat(args: argparse.Namespace) -> None:
@@ -1990,6 +2038,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_chapter_new)
     p = chapter_sub.add_parser("end")
     p.set_defaults(func=cmd_chapter_end)
+    p = chapter_sub.add_parser("open-world", help="Отметить открытый мир: стержень завершён, мир идёт по инерции.")
+    p.add_argument("--note", default="", help="Чем закрыт стержень / короткая пометка.")
+    p.set_defaults(func=cmd_chapter_open_world)
     p = chapter_sub.add_parser("beat")
     p.add_argument("text")
     p.set_defaults(func=cmd_chapter_beat)
