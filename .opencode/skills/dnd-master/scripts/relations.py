@@ -72,6 +72,18 @@ TYPE_DEFAULTS = {
     "sibling": ("брат или сестра", "брат или сестра", "family", True),
     "brother": ("брат", "брат", "family", True),
     "sister": ("сестра", "сестра", "family", True),
+    "grandfather": ("дед", "внук/внучка", "family", False),
+    "grandmother": ("бабка", "внук/внучка", "family", False),
+    "grandparent": ("дед или бабка", "внук или внучка", "family", False),
+    "grandson": ("внук", "дед/бабка", "family", False),
+    "granddaughter": ("внучка", "дед/бабка", "family", False),
+    "grandchild": ("внук/внучка", "дед/бабка", "family", False),
+    "uncle": ("дядя", "племянник/племянница", "family", False),
+    "aunt": ("тётя", "племянник/племянница", "family", False),
+    "nephew": ("племянник", "дядя/тётя", "family", False),
+    "niece": ("племянница", "дядя/тётя", "family", False),
+    "liege": ("правитель", "подданный", "politics", False),
+    "vassal": ("подданный", "правитель", "politics", False),
     "father": ("отец", "ребёнок", "family", False),
     "mother": ("мать", "ребёнок", "family", False),
     "parent": ("родитель", "ребёнок", "family", False),
@@ -364,7 +376,10 @@ def person_view(state: dict, pid: str, *, with_header: bool = True) -> list[str]
     label = lambda x: (people.get(x) or {}).get("name") or x  # noqa: E731
     out: list[str] = []
     if with_header:
-        out.append(f"# {person.get('name') or pid} ({pid})")
+        headline = f"# {person.get('name') or pid} ({pid})"
+        if person.get("alive") is False:
+            headline += " · умер(ла)" + (f", день {person['died_day']}" if person.get("died_day") else "")
+        out.append(headline)
     links: list[str] = []
     for edge in state.get("edges", []):
         if edge.get("a") == pid and edge.get("b") in people:
@@ -446,6 +461,12 @@ def cmd_add_person(args: argparse.Namespace) -> int:
             person["aliases"].append(alias)
     if args.note is not None:
         person["note"] = args.note
+    if args.alive:
+        person["alive"] = True
+        person.pop("died_day", None)
+    if args.died_day is not None:
+        person["alive"] = False
+        person["died_day"] = int(args.died_day)
     save_state(path, state, name)
     print(f"Человек: {person.get('name')} ({pid})")
     return 0
@@ -622,6 +643,10 @@ def validate_state(state: dict) -> tuple[list[str], list[str]]:
             continue
         if not person.get("name"):
             errors.append(f"человек {pid}: нет name")
+        if "alive" in person and not isinstance(person.get("alive"), bool):
+            errors.append(f"человек {pid}: alive должен быть true/false")
+        if "died_day" in person and not isinstance(person.get("died_day"), int):
+            errors.append(f"человек {pid}: died_day должен быть числом")
     seen: set[tuple] = set()
     for idx, edge in enumerate(edges, 1):
         if not isinstance(edge, dict):
@@ -716,6 +741,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--alias", action="append")
     p.add_argument("--dossier-id")
     p.add_argument("--note")
+    p.add_argument("--alive", action="store_true", help="помечен как живой (снять died_day)")
+    p.add_argument("--died-day", type=int, help="день смерти; персонаж помечается умершим")
     p.set_defaults(func=cmd_add_person)
 
     p = sub.add_parser("link", help="задать связь (роль A и роль B)")

@@ -23,7 +23,7 @@
 - **`people`** — люди (`id → {name, kind, aliases, dossier_id?, note?}`). `id` короткий и стабильный; `aliases` — как зовут в речи.
 - **`edges`** — связи:
   - `a`, `b` — участники;
-  - `type` — тип (`father`, `mother`, `parent`, `son`, `daughter`, `sibling`, `brother`, `sister`, `friend`, `best_friend`, `spouse`, `partner`, `lover`, `betrothed`, `ally`, `rival`, `enemy`, `mentor`, `student`, `servant`, `master`, `guardian`, `ward`, `colleague`, `other` или свой с ролями);
+  - `type` — тип (`father`, `mother`, `parent`, `son`, `daughter`, `sibling`, `brother`, `sister`, `grandfather`, `grandmother`, `uncle`, `aunt`, `friend`, `best_friend`, `spouse`, `partner`, `lover`, `betrothed`, `ally`, `rival`, `enemy`, `mentor`, `student`, `servant`, `master`, `guardian`, `ward`, `liege`, `vassal`, `colleague`, `other` или свой с ролями);
   - `a_role` — **кто A по отношению к B** (`отец`, `брат`, `друг`), `b_role` — **кто B по отношению к A** (`сын`, `сестра`, `друг`). Одна связь хранит обе стороны сразу — забыть обратную роль нельзя;
   - `group` — `family` / `friendship` / `romance` / `work` / `politics` / `other`;
   - `status` — `active` / `estranged` (в ссоре/отчуждены) / `broken` (разорвано) / `ended` / `planned`;
@@ -63,9 +63,15 @@ py -3 .opencode/skills/dnd-master/scripts/relations.py add-person tavven --name 
 
 # родня и дружба: роли с обеих сторон
 py -3 .../relations.py link kelmo tavven --type father --a-role отец --b-role сын --day 1437 --note "родной отец"
+py -3 .../relations.py link garm rovan --type grandfather --a-role дед --b-role внук --day 1
+py -3 .../relations.py link brunn dagna --type uncle --a-role дядя --b-role племянница --day 1
 py -3 .../relations.py link tavven essa --type friend --day 1444
 py -3 .../relations.py link lirrael pip --type mother --a-role мать --b-role сын
 py -3 .../relations.py link lirrael selina --type friend --a-role подруга --b-role подруга --status estranged
+
+# умерший персонаж: связи и память остаются, человек помечается
+py -3 .../relations.py add-person garm --name "Гарм" --died-day 3651
+py -3 .../relations.py add-person garm --alive          # снять пометку (если ошибка)
 
 # свадьба / триада: все участники сразу; прежние связи сохраняются
 py -3 .../relations.py wedding --members teo lirrael selina --kind triad --day 1240 --place "Сад" --note "Триада: три чашки"
