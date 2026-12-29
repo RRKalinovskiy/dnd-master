@@ -52,7 +52,7 @@ GENDER_BADGE = {"м": "м (он)", "ж": "ж (она)", "ср": "ср", "?": "?"
 GENDER_WORD = {"м": "он", "ж": "она", "ср": "ср", "?": "пол ?"}
 EVENT_STATUSES = ("planned", "due", "done", "missed", "cancelled")
 TRIGGER_STATUSES = ("armed", "done", "cancelled")
-TRIGGER_KINDS = ("scene", "guide")
+TRIGGER_KINDS = ("scene", "guide", "branch")
 EVENT_LABELS = {
     "planned": "план",
     "due": "наступило",
@@ -720,6 +720,8 @@ def _trigger_line(trigger: dict) -> str:
     label = str(trigger.get("id", "?"))
     if kind == "guide":
         label += " · поводырь"
+    elif kind == "branch":
+        label += " · ветка"
     elif kind != "scene":
         label += f" · {kind}"
     line = (
@@ -2175,7 +2177,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = trig_sub.add_parser("add")
     p.add_argument("--id")
     p.add_argument("--kind", choices=TRIGGER_KINDS, default="scene",
-                   help="scene — вход/сцена; guide — поводырь: вернуть нить, если игрок прошёл мимо")
+                   help="scene — вход/сцена; guide — поводырь: вернуть нить, если игрок прошёл мимо; branch — ветка после цели/развилки")
     p.add_argument("--when", required=True, help="условие: что должно случиться в игре")
     p.add_argument("--then", required=True, help="что происходит, когда условие сработало")
     p.set_defaults(func=cmd_trigger)
