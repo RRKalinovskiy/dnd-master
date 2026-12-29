@@ -1,0 +1,22 @@
+__pycache__/
+*.pyc
+state/campaign.json
+state/DASHBOARD.md
+state/NPCS.md
+# локальные данные кампаний и сессии — не часть навыка
+brain/
+sessions/
+sessions.json
+*.session.json
+campaign/npcs/*
+!campaign/npcs/.gitkeep
+campaign/fronts.json
+campaign/timeline.md
+campaign/import/
+state/relations.json
+state/map.json
+state/world.json
+state/story.db
+state/story_index.jsonl
+state/story.json
+state/drafts/
