@@ -329,3 +329,4 @@ py -3 .opencode/skills/dnd-master/scripts/ecosystem.py doctor --root .      # п
 6. **Если `second-brain` подключён:** дописать `brain/sessions/YYYY-MM-DD.md`: задача, сделано, найдено, решения, следующие шаги (≤80 строк).
 7. **Если `second-brain` подключён:** обновить `brain/STATE.md` и релевантные `brain/areas/*.md`.
 8. **Если `second-brain` подключён:** `py -3 brain/brain.py lint`.
+9. **Если глава/сезон закрыт, герой сменил курс или план устарел:** пересборка по `references/living-plot.md` и `templates/replan.md`; обновите следующий план и триггеры (`guide`/`twist`/`branch`/`echo`).
